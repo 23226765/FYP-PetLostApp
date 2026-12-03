@@ -144,6 +144,7 @@
     <Transition name="page">
       <PetDetail
         v-if="selectedPet"
+        :key="selectedPet.id"
         :pet="selectedPet"
         :user="currentUser"
         :focus-sighting-id="selectedSightingId"
@@ -511,6 +512,7 @@ const unreadCount = computed(
   () => notifications.value.filter((notification) => !notification.read).length,
 )
 let deepLinkRequestSequence = 0
+let notificationOpenSequence = 0
 
 watch(
   () => ({ name: route.name, petId: route.params.id }),
@@ -740,6 +742,7 @@ function clearAuthorizationScopedState() {
   sessionRestoreError.value = ''
   sightingUpload.reset(false)
   deepLinkRequestSequence += 1
+  notificationOpenSequence += 1
   petsRequestSequence += 1
   petsAbortController?.abort()
   petsAbortController = null
@@ -1007,7 +1010,6 @@ function openChatFromInbox(pet: ChatPet) {
   openChat(pet)
 }
 
-let notificationOpenSequence = 0
 watch(showNotifications, () => { notificationOpenSequence++; notificationTargetError.value = '' })
 async function openChatFromNotification(notification: AppNotification) {
   const sequence = ++notificationOpenSequence
@@ -1041,17 +1043,23 @@ function postFromSmartMatch() {
 }
 
 async function openPetById(petId: string, sightingId?: string) {
-  selectedSightingsHistory.value = false
-  selectedSightingId.value = sightingId
+  const sequence = ++notificationOpenSequence
+  const context = captureAuthContext()
   const cachedPet = pets.value.find((pet) => pet.id === petId)
   if (cachedPet) {
+    selectedSightingsHistory.value = false
+    selectedSightingId.value = sightingId
     selectedPet.value = cachedPet
     showNotifications.value = false
     return
   }
 
   try {
-    selectedPet.value = await getPet(petId)
+    const pet = await getPet(petId)
+    if (sequence !== notificationOpenSequence || !isAuthContextCurrent(context) || !showNotifications.value) return
+    selectedSightingsHistory.value = false
+    selectedSightingId.value = sightingId
+    selectedPet.value = pet
     showNotifications.value = false
   } catch {
     // Leave the notification panel open if the referenced pet is unavailable.

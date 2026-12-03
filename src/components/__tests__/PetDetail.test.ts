@@ -602,4 +602,46 @@ describe('PetDetail sighting history', () => {
     expect(wrapper.text()).not.toContain('FYP Finder')
     wrapper.unmount()
   })
+
+  it('ignores stale confirmReunion completion or failure after switching to another pet or account', async () => {
+    let resolveFirst!: (pet: Pet) => void
+    let rejectSecond!: (error: Error) => void
+    apiMocks.getPetSightings.mockResolvedValue([])
+    apiMocks.updatePetStatus
+      .mockReturnValueOnce(new Promise<Pet>((resolve) => { resolveFirst = resolve }))
+      .mockReturnValueOnce(new Promise<Pet>((_resolve, reject) => { rejectSecond = reject }))
+
+    const otherPet: Pet = { ...maple, id: 'other-pet-id', name: 'Mochi', status: 'lost', reportedBy: 'owner-id' }
+    const wrapper = mount(PetDetail, {
+      props: { pet: maple, user: { id: 'owner-id', name: 'Owner', email: 'owner@example.test' } },
+      global: { stubs: { MapView: true, AppIcon: true, ContentImageEditor: true } },
+    })
+    try {
+      await flushPromises()
+      await wrapper.get('.reunited-cta').trigger('click')
+      await wrapper.get('.confirm-reunion').trigger('click')
+      expect(apiMocks.updatePetStatus).toHaveBeenCalledTimes(1)
+
+      // Switch to another pet while Maple's reunion PATCH is still in flight.
+      await wrapper.setProps({ pet: otherPet })
+      await flushPromises()
+      resolveFirst({ ...maple, status: 'reunited' })
+      await flushPromises()
+
+      expect(wrapper.get('.badge').classes()).toContain('lost')
+      expect(wrapper.find('.celebration-banner').exists()).toBe(false)
+      expect(wrapper.find('.reunited-cta').exists()).toBe(true)
+      expect(wrapper.emitted('status-updated')).toBeUndefined()
+
+      // Start reunion for Mochi, then switch user before rejection arrives.
+      await wrapper.get('.reunited-cta').trigger('click')
+      await wrapper.get('.confirm-reunion').trigger('click')
+      await wrapper.setProps({ user: { id: 'other-user', name: 'Other', email: 'other@example.test' } })
+      await flushPromises()
+      rejectSecond(new Error('Stale reunion error'))
+      await flushPromises()
+
+      expect(wrapper.find('.reunion-error').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
 })
