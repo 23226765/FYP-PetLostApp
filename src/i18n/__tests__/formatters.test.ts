@@ -4,6 +4,8 @@ import {
   districtLabel,
   formatDateTime,
   formatRelativeDate,
+  moderationTargetSubtitle,
+  moderationTargetTitle,
   petStatusLabel,
   speciesLabel,
 } from '../formatters'
@@ -48,5 +50,24 @@ describe('locale-aware presentation formatters', () => {
 
     i18n.global.locale.value = 'zh-CN'
     expect(translateApiError(error)).toBe('请求次数过多，请稍后再试。')
+  })
+
+  it.each([
+    ['en', 'Dog', 'Kowloon City · Help dispatched', 'Dog · Golden Retriever · Sha Tin · Lost', 'Shelter administrator', 'Community member'],
+    ['zh-HK', '狗', '九龍城區 · 已派出救援', '狗 · Golden Retriever · 沙田區 · 走失', '收容所管理員', '社區成員'],
+    ['zh-CN', '狗', '九龙城区 · 已派出救援', '狗 · Golden Retriever · 沙田区 · 走失', '收容所管理员', '社区成员'],
+  ] as const)('localizes moderation enum tokens in %s while preserving authored pet names and breeds', (locale, strayTitle, straySub, petSub, adminRole, memberRole) => {
+    i18n.global.locale.value = locale
+    expect(moderationTargetTitle({ type: 'stray', available: true, title: 'Dog' })).toBe(strayTitle)
+    expect(moderationTargetTitle({ type: 'stray', available: true, title: 'Parrot' })).toBe('Parrot')
+    // A pet literally named "Dog" must stay verbatim.
+    expect(moderationTargetTitle({ type: 'pet', available: true, title: 'Dog' })).toBe('Dog')
+    expect(moderationTargetTitle({ type: 'sighting', available: true, title: 'Sighting report' })).toBe(i18n.global.t('moderation.targets.sighting'))
+    expect(moderationTargetTitle({ type: 'comment', available: true, title: 'Comment' })).toBe(i18n.global.t('moderation.targets.comment'))
+    expect(moderationTargetTitle({ type: 'message', available: true, title: 'Message' })).toBe(i18n.global.t('moderation.targets.message'))
+    expect(moderationTargetSubtitle({ type: 'stray', subtitle: 'Kowloon City · rescue_dispatched' })).toBe(straySub)
+    expect(moderationTargetSubtitle({ type: 'pet', subtitle: 'Dog · Golden Retriever · Sha Tin · lost' })).toBe(petSub)
+    expect(moderationTargetSubtitle({ type: 'user', subtitle: 'Shelter administrator' })).toBe(adminRole)
+    expect(moderationTargetSubtitle({ type: 'user', subtitle: 'Community member' })).toBe(memberRole)
   })
 })

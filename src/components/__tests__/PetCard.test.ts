@@ -44,8 +44,9 @@ it.each(['en', 'zh-HK', 'zh-CN'] as const)('%s keeps original card actions, safe
 })
 
 it.each([false, true])('keeps history available for reunited pets without offering another sighting (feed=%s)', async feed => {
-  const wrapper = render(feed, { status: 'reunited' })
+  const wrapper = render(feed, { status: 'reunited', photo: '', photos: [] })
   expect(wrapper.find('.found-btn').exists()).toBe(false)
+  expect(wrapper.get(feed ? '.photo-placeholder' : '.sr-only')[feed ? 'attributes' : 'text'](feed ? 'aria-label' : undefined as never)).toBe(i18n.global.t('pets.photoAlt', { name: pet.name }))
   await wrapper.get('.view-sightings').trigger('click')
   expect(wrapper.emitted('view-sightings')).toHaveLength(1)
   expect(wrapper.emitted('open')).toBeUndefined()

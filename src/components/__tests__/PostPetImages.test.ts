@@ -42,10 +42,22 @@ it.each(['en', 'zh-HK', 'zh-CN'] as const)('distinguishes the location descripti
   expect(wrapper.get('.input-icon').element.closest('label')?.textContent).toContain(i18n.global.t('reportLocation.descriptionLabel'))
   expect(wrapper.get('.input-icon input').attributes('placeholder')).toBe(i18n.global.t('pets.locationPlaceholder'))
   expect(wrapper.get('.location-heading h3').text()).toBe(i18n.global.t('reportLocation.mapTitle'))
+  expect(wrapper.get('.picker-map').attributes('aria-label')).toBe(i18n.global.t('reportLocation.mapPickerLabel'))
+  expect(wrapper.get('.coordinate-fields').attributes('aria-label')).toBe(i18n.global.t('reportLocation.fineTune'))
+  expect(wrapper.get('.confirm-location').text()).toContain(i18n.global.t('reportLocation.confirmLocation'))
+  expect(wrapper.get('.field-hint').text()).toBe(i18n.global.t('pets.contactPhoneAccountHint'))
   await confirm(wrapper)
   expect(wrapper.get('.location-summary strong').text()).toBe(i18n.global.t('sightings.confirmedPoint'))
   expect(vi.mocked(getCurrentLocation)).not.toHaveBeenCalled()
   expect(api.reportLostPet).not.toHaveBeenCalled()
+})
+
+it('hides the account-phone hint when the signed-in user already has a saved phone number', () => {
+  const wrapper = mount(PostPetScreen, {
+    props: { user: { id: 'owner-id', name: 'Owner', email: 'owner@example.test', phone: '91234567' } },
+    global: { stubs: { AppIcon: true, ManagedImage: true } },
+  })
+  expect(wrapper.find('.field-hint').exists()).toBe(false)
 })
 it('pet report retries reuse uploaded IDs and submission identity with exactly the confirmed lng/lat', async () => {
   api.reportLostPet.mockReset().mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce({})

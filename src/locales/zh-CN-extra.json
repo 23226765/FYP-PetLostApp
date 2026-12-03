@@ -214,7 +214,8 @@
       "hidden": "已隐藏"
     },
     "status": { "pending": "待审核", "reviewed": "已审核", "dismissed": "已驳回", "actioned": "已处理", "all": "全部" },
-    "targets": { "pet": "宠物报告", "sighting": "目击报告", "stray": "救援帖子", "comment": "评论", "message": "消息", "user": "账号" }
+    "targets": { "pet": "宠物报告", "sighting": "目击报告", "stray": "救援帖子", "comment": "评论", "message": "消息", "user": "账号" },
+    "roles": { "shelterAdmin": "收容所管理员" }
   },
   "validation": {
     "sightingLocation": "提交前请选择目击位置。",

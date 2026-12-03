@@ -249,6 +249,13 @@
                   <small>{{ t('settings.authenticatedHelp') }}</small>
                 </span>
               </label>
+              <p
+                v-if="contactVisibility === 'authenticated' && !user.phone?.trim()"
+                class="privacy-phone-hint"
+                role="note"
+              >
+                {{ t('settings.phoneRequiredForVisible') }}
+              </p>
               <button
                 class="save-privacy-button"
                 type="button"
@@ -679,6 +686,7 @@ button.setting-row:active { transform: scale(.99); background: rgba(29,99,96,.05
 .save-privacy-button:disabled { border: 1px solid var(--color-disabled-border); background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; box-shadow: none; }
 .privacy-message { margin: 0 2px; color: var(--color-text-accent); font-size: 11.5px; font-weight: 700; line-height: 1.45; }
 .privacy-message.error { color: var(--color-text-urgent); }
+.privacy-phone-hint { margin: 0 2px; color: var(--ink-muted); font-size: 11.5px; font-weight: 600; line-height: 1.45; }
 .danger-group { margin-top: 28px; }
 .logout-button { width: 100%; min-height: 52px; border: 1px solid color-mix(in srgb, var(--color-text-urgent) 38%, transparent); border-radius: 14px; background: rgba(239,99,81,.08); color: var(--color-text-urgent); font-size: 14px; font-weight: 850; transition: all .2s cubic-bezier(.4,0,.2,1); }
 .auth-card { min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 24px; padding: 28px; border-radius: 14px; background: var(--color-surface); box-shadow: var(--shadow-card); text-align: center; }

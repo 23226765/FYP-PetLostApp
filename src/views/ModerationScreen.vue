@@ -57,8 +57,8 @@
             </div>
             <div class="target-copy">
               <p class="eyebrow">{{ t(`moderation.targets.${report.targetType}`) }}</p>
-              <h2>{{ report.target.available ? (report.target.title || t('moderation.untitled')) : t('moderation.unavailable') }}</h2>
-              <p v-if="report.target.subtitle">{{ report.target.subtitle }}</p>
+              <h2>{{ moderationTargetTitle(report.target) }}</h2>
+              <p v-if="report.target.subtitle">{{ moderationTargetSubtitle(report.target) }}</p>
             </div>
             <span class="status-badge" :class="`status-${report.status}`">{{ t(`moderation.status.${report.status}`) }}</span>
           </header>
@@ -157,6 +157,7 @@ import type { User } from '../types/user'
 import type { ContentModerationStatus, ModerationReport, ModerationReportStatus } from '../types/safety'
 import { getModerationReports, updateContentVisibility, updateModerationReport } from '../services/api'
 import { translateApiError, useAppI18n } from '../i18n'
+import { moderationTargetSubtitle, moderationTargetTitle } from '../i18n/formatters'
 
 const props = defineProps<{ user: User | null }>()
 const emit = defineEmits<{ (event: 'auth-needed'): void }>()

@@ -5,7 +5,16 @@
       <button class="back-btn" :aria-label="t('messages.backToPet')" @click="emit('close')">
         <AppIcon name="back" :size="22" />
       </button>
-      <ManagedImage v-if="conversationAvailable && pet.photo?.trim()" class="pet-avatar" :src="pet.photo" :alt="t('pets.photoAlt', { name: pet.name })" />
+      <ManagedImage
+        v-if="conversationAvailable && petAvatarUrl"
+        class="pet-avatar"
+        :src="petAvatarUrl"
+        :alt="t('pets.photoAlt', { name: pet.name })"
+        @error="markPetPhotoFailed(petAvatarUrl)"
+      />
+      <span v-else-if="conversationAvailable" class="pet-avatar pet-avatar-placeholder" aria-hidden="true">
+        <AppIcon name="paw" :size="20" />
+      </span>
       <div class="chat-title">
         <h1>
           {{
@@ -65,14 +74,20 @@
       <template v-for="msg in group.messages" :key="msg.id">
         <div class="bubble-row" :class="msg.sender === currentSender ? 'out' : 'in'">
           <ManagedImage
-            v-if="msg.sender !== currentSender && pet.photo?.trim()"
+            v-if="msg.sender !== currentSender && petAvatarUrl"
             class="bubble-avatar"
-            :src="pet.photo"
+            :src="petAvatarUrl"
             alt=""
+            @error="markPetPhotoFailed(petAvatarUrl)"
           />
           <div class="bubble" :class="msg.sender === currentSender ? 'out' : 'in'">
             <button v-if="msg.sharedStray" class="shared-post" type="button" @click="openSharedPost(msg.sharedStray.id)">
-              <ManagedImage v-if="msg.sharedStray.photo" :src="imageUrl(msg.sharedStray.photo)" alt="" />
+              <ManagedImage
+                v-if="sharedStrayPhotoUrl(msg.sharedStray.photo)"
+                :src="sharedStrayPhotoUrl(msg.sharedStray.photo)"
+                alt=""
+                @error="markSharedStrayPhotoFailed(sharedStrayPhotoUrl(msg.sharedStray.photo))"
+              />
               <span><strong>{{ t('messages.sharedRescuePost', { species: strayAnimalLabel(msg.sharedStray.species, msg.sharedStray.animalType) }) }}</strong><small>{{ msg.sharedStray.location }}, {{ districtLabel(msg.sharedStray.district) }}</small><span>{{ msg.sharedStray.description }}</span></span>
             </button>
             <div v-else-if="msg.sharedStrayUnavailable" class="shared-unavailable">{{ t('messages.sharedUnavailable') }}</div>
@@ -162,6 +177,7 @@ import {
 } from '../services/api'
 import type { User } from '../types/user'
 import { createContactActions } from '../utils/contact'
+import { displayImageUrl } from '../utils/imagePresentation'
 import { translateApiError, useAppI18n } from '../i18n'
 import { calendarDayKey, chatDayLabel, formatClockTime, districtLabel, strayAnimalLabel } from '../i18n/formatters'
 
@@ -183,6 +199,22 @@ const sending = ref(false)
 const error = ref('')
 const readError = ref('')
 const conversationAvailable = ref(false)
+const failedPetPhotos = ref(new Set<string>())
+const failedSharedStrayPhotos = ref(new Set<string>())
+const petAvatarUrl = computed(() => {
+  const url = displayImageUrl(props.pet.photo)
+  return url && !failedPetPhotos.value.has(url) ? url : ''
+})
+function markPetPhotoFailed(url: string) {
+  if (url) failedPetPhotos.value = new Set([...failedPetPhotos.value, url])
+}
+function sharedStrayPhotoUrl(photo?: string) {
+  const url = displayImageUrl(photo)
+  return url && !failedSharedStrayPhotos.value.has(url) ? url : ''
+}
+function markSharedStrayPhotoFailed(url: string) {
+  if (url) failedSharedStrayPhotos.value = new Set([...failedSharedStrayPhotos.value, url])
+}
 const messageGroups = computed(() => {
   const groups: Array<{ key: string; date: string; messages: ChatMessage[] }> = []
   for (const message of messages.value) {
@@ -367,10 +399,6 @@ async function send() {
 
 const formatTime = formatClockTime
 
-function imageUrl(value: string) {
-  try { const api = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.origin); return new URL(value, `${api.origin}/`).href } catch { return '' }
-}
-
 function openSharedPost(id: string) {
   emit('close')
   void router.push(`/strays/${id}`)
@@ -381,11 +409,13 @@ function clearThread() {
   threadGeneration++; feedRevision++; imageUpload.reset()
   requestSequence++; refreshing = false; acknowledgedIds.clear()
   messages.value = []; draft.value = ''; currentSender.value = null
+  failedPetPhotos.value = new Set(); failedSharedStrayPhotos.value = new Set()
   conversationAvailable.value = false; clientRequestId = ''; retrySignature = ''
   error.value = ''; readError.value = ''; sending.value = false; loading.value = false
 }
 function invalidateThread() { sessionInvalidated = true; clearThread() }
 function resumeVisibleThread() { if (!sessionInvalidated) void loadMessages() }
+watch(() => props.pet.photo, () => { failedPetPhotos.value = new Set() })
 watch(() => [props.pet.id, props.pet.participantId, props.user?.id], () => {
   clearThread(); sessionInvalidated = false; void loadMessages(true)
 })
@@ -461,6 +491,14 @@ onBeforeUnmount(() => {
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.6);
   flex-shrink: 0;
+}
+
+.pet-avatar-placeholder {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-icon-primary);
 }
 
 .chat-title {

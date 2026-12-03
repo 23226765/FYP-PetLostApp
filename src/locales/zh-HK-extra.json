@@ -214,7 +214,8 @@
       "hidden": "已隱藏"
     },
     "status": { "pending": "待審核", "reviewed": "已審核", "dismissed": "已駁回", "actioned": "已處理", "all": "全部" },
-    "targets": { "pet": "寵物報告", "sighting": "目擊報告", "stray": "救援帖文", "comment": "留言", "message": "訊息", "user": "帳戶" }
+    "targets": { "pet": "寵物報告", "sighting": "目擊報告", "stray": "救援帖文", "comment": "留言", "message": "訊息", "user": "帳戶" },
+    "roles": { "shelterAdmin": "收容所管理員" }
   },
   "validation": {
     "sightingLocation": "提交前請選擇目擊位置。",

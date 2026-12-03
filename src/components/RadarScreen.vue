@@ -73,7 +73,7 @@
       </fieldset>
     </FilterSheet>
 
-    <p class="count">{{ t('radar.petsNearby', { count: pets.length }, pets.length) }}</p>
+    <p class="count">{{ radarCountSummary }}</p>
 
     <div v-if="view === 'map'" class="map-layer-control" :aria-label="t('radar.mapLayerA11y')">
       <div>
@@ -164,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Pet } from '../types/pet'
 import type { HotspotCell, HotspotSummary } from '../types/analytics'
 import { HK_DISTRICTS } from '../types/pet'
@@ -203,6 +203,17 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useAppI18n()
+
+const activeMissingCount = computed(() => props.pets.filter((pet) => pet.status !== 'reunited').length)
+const reunitedCount = computed(() => props.pets.length - activeMissingCount.value)
+const radarCountSummary = computed(() => {
+  const missing = t('radar.petsNearby', { count: activeMissingCount.value }, activeMissingCount.value)
+  if (reunitedCount.value === 0) return missing
+  return t('profile.petReportsSummary', {
+    open: missing,
+    reunited: t('profile.reunitedSummary', { count: reunitedCount.value }),
+  })
+})
 
 const view = ref<'list' | 'map'>('list')
 const mapLayer = ref<'pins' | 'heatmap'>('pins')

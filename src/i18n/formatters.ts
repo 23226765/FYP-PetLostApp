@@ -77,6 +77,47 @@ export function strayConditionLabel(value: string) {
   return keyByValue[value.toLowerCase()] ? i18n.global.t(keyByValue[value.toLowerCase()]) : value
 }
 
+const STRAY_SPECIES_ENUMS = new Set(['Dog', 'Cat', 'Other'])
+const PET_STATUS_ENUMS = new Set(['lost', 'sighted', 'reunited'])
+
+export function moderationTargetTitle(target: { type: string; available: boolean; title: string }) {
+  if (!target.available) return i18n.global.t('moderation.unavailable')
+  const title = target.title.trim()
+  if (!title) return i18n.global.t('moderation.untitled')
+  if (target.type === 'stray' && STRAY_SPECIES_ENUMS.has(title)) return speciesLabel(title)
+  if (target.type === 'sighting' && title === 'Sighting report') return i18n.global.t('moderation.targets.sighting')
+  if (target.type === 'comment' && title === 'Comment') return i18n.global.t('moderation.targets.comment')
+  if (target.type === 'message' && title === 'Message') return i18n.global.t('moderation.targets.message')
+  return target.title
+}
+
+export function moderationTargetSubtitle(target: { type: string; subtitle: string }) {
+  if (!target.subtitle?.trim()) return ''
+  return target.subtitle
+    .split(' · ')
+    .map((segment, index) => {
+      const part = segment.trim()
+      if (!part) return segment
+      if (target.type === 'pet') {
+        if (index === 0 && STRAY_SPECIES_ENUMS.has(part)) return speciesLabel(part)
+        if (part in DISTRICT_KEYS) return districtLabel(part)
+        if (PET_STATUS_ENUMS.has(part)) return petStatusLabel(part)
+        return segment
+      }
+      if (target.type === 'stray') {
+        if (part in DISTRICT_KEYS) return districtLabel(part)
+        return rescueStatusLabel(part)
+      }
+      if (target.type === 'user') {
+        if (part === 'Shelter administrator') return i18n.global.t('moderation.roles.shelterAdmin')
+        if (part === 'Community member') return i18n.global.t('sightings.communityMember')
+        return segment
+      }
+      return segment
+    })
+    .join(' · ')
+}
+
 export function formatRelativeDate(value: string | Date | undefined | null) {
   if (!value) return i18n.global.t('common.unknown')
   const timestamp = value instanceof Date ? value.getTime() : Date.parse(value)

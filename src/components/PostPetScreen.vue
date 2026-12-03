@@ -56,6 +56,10 @@
         v-model="confirmedCoordinates"
         :title="t('reportLocation.mapTitle')"
         :guidance="t('reportLocation.guidance')"
+        :confirm-label="t('reportLocation.confirmLocation')"
+        :map-label="t('reportLocation.mapPickerLabel')"
+        :fine-tune-label="t('reportLocation.fineTune')"
+        :select-required-message="t('reportLocation.selectBeforeContinue')"
         :disabled="submitting"
       />
 
@@ -88,6 +92,7 @@
           placeholder="e.g. 9123 4567"
           required
         />
+        <small v-if="user && !user.phone?.trim()" class="field-hint">{{ t('pets.contactPhoneAccountHint') }}</small>
       </label>
 
       <p v-if="error" class="error-msg" role="alert">{{ error }}</p>
@@ -252,6 +257,12 @@ form {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ink);
+}
+
+.field-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
 }
 
 input,
