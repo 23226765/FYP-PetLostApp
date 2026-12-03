@@ -668,3 +668,156 @@ test('missing selected location is rejected without inserting a fallback coordin
     Sighting.create = originalCreate
   }
 })
+
+test('listPets and getNearbyPets reject invalid or operator-object species and status filters with 400', async () => {
+  const originalCountDocuments = Pet.countDocuments
+  const originalFind = Pet.find
+  const originalAggregate = Pet.aggregate
+  let dbCalls = 0
+
+  try {
+    Pet.countDocuments = async () => { dbCalls++; return 0 }
+    Pet.find = () => { dbCalls++; throw new Error('Must reject invalid query before Pet.find') }
+    Pet.aggregate = async () => { dbCalls++; throw new Error('Must reject invalid query before Pet.aggregate') }
+
+    const invalidSpecies = [{ $ne: 'Dog' }, { $regex: '.*' }, ['Dog'], 'Bird']
+    const invalidStatuses = [{ $ne: 'reunited' }, { $gt: '' }, ['lost'], 'archived']
+
+    for (const species of invalidSpecies) {
+      const listResponse = responseRecorder()
+      await listPets({ query: { species } }, listResponse, failOnNext)
+      assert.equal(listResponse.statusCode, 400)
+
+      const nearbyResponse = responseRecorder()
+      await getNearbyPets({ query: { lat: '22.381', lng: '114.188', species } }, nearbyResponse, failOnNext)
+      assert.equal(nearbyResponse.statusCode, 400)
+    }
+
+    for (const status of invalidStatuses) {
+      const listResponse = responseRecorder()
+      await listPets({ query: { status } }, listResponse, failOnNext)
+      assert.equal(listResponse.statusCode, 400)
+
+      const nearbyResponse = responseRecorder()
+      await getNearbyPets({ query: { lat: '22.381', lng: '114.188', status } }, nearbyResponse, failOnNext)
+      assert.equal(nearbyResponse.statusCode, 400)
+    }
+
+    assert.equal(dbCalls, 0)
+  } finally {
+    Pet.countDocuments = originalCountDocuments
+    Pet.find = originalFind
+    Pet.aggregate = originalAggregate
+  }
+})
+
+test('photo-free reportPet uses atomic upsertSubmission with E11000 recovery, replay checks, and single notification', async () => {
+  const originalFindOneAndUpdate = Pet.findOneAndUpdate
+  const originalFindOne = Pet.findOne
+  const originalUserFind = User.find
+  const originalUserAggregate = User.aggregate
+  const originalBulkWrite = Notification.bulkWrite
+  const ownerId = new mongoose.Types.ObjectId()
+  const recipientId = new mongoose.Types.ObjectId()
+  let stored = null
+  let simulateDuplicateKeyOnce = false
+  let notificationCalls = 0
+
+  const baseBody = {
+    name: 'Maple',
+    species: 'Dog',
+    breed: 'Shiba Inu',
+    district: 'Sha Tin',
+    description: 'Red collar',
+    details: 'Friendly',
+    reward: '500',
+    locationName: 'Sha Tin Park',
+    coordinates: [114.188, 22.381],
+    submissionId: 'pet_retry_submission_001',
+  }
+  const ownerUser = {
+    _id: ownerId,
+    name: 'Authenticated Owner',
+    phone: '+852 5555 0111',
+  }
+
+  try {
+    Pet.findOneAndUpdate = (_filter, update) => ({
+      select: async () => {
+        if (simulateDuplicateKeyOnce) {
+          simulateDuplicateKeyOnce = false
+          const err = new Error('E11000 duplicate key error')
+          err.code = 11000
+          throw err
+        }
+        if (!stored) stored = { ...update.$setOnInsert }
+        return stored
+      },
+    })
+    Pet.findOne = () => ({
+      select: async () => stored,
+    })
+    User.find = () => ({
+      select: async () => [{
+        _id: ownerId,
+        name: ownerUser.name,
+        phone: ownerUser.phone,
+        privacy: { contactVisibility: 'private' },
+      }],
+    })
+    User.aggregate = async () => [{ _id: recipientId, alertRadiusKm: 5, distanceMeters: 500 }]
+    Notification.bulkWrite = async () => { notificationCalls += 1 }
+
+    const first = responseRecorder()
+    await reportPet({ user: ownerUser, body: baseBody }, first, failOnNext)
+    assert.equal(first.statusCode, 201)
+    assert.equal(first.payload.duplicate, false)
+    assert.equal(notificationCalls, 1)
+
+    // Sequential identical replay returns 200 duplicate without re-notifying.
+    const replay = responseRecorder()
+    await reportPet({ user: ownerUser, body: baseBody }, replay, failOnNext)
+    assert.equal(replay.statusCode, 200)
+    assert.equal(replay.payload.duplicate, true)
+    assert.equal(replay.payload.pet.id, first.payload.pet.id)
+    assert.equal(notificationCalls, 1)
+
+    // Concurrent E11000 duplicate-key race recovers the winner as 200 duplicate without re-notifying.
+    simulateDuplicateKeyOnce = true
+    const raced = responseRecorder()
+    await reportPet({ user: ownerUser, body: baseBody }, raced, failOnNext)
+    assert.equal(raced.statusCode, 200)
+    assert.equal(raced.payload.duplicate, true)
+    assert.equal(raced.payload.pet.id, first.payload.pet.id)
+    assert.equal(notificationCalls, 1)
+
+    // Reusing submissionId for different content rejects with 409 SUBMISSION_CONFLICT.
+    let conflictError = null
+    await reportPet(
+      { user: ownerUser, body: { ...baseBody, name: 'Different Pet' } },
+      responseRecorder(),
+      (err) => { conflictError = err },
+    )
+    assert.equal(conflictError?.status, 409)
+    assert.equal(conflictError?.code, 'SUBMISSION_CONFLICT')
+    assert.equal(notificationCalls, 1)
+
+    // Replaying a hidden pet fails closed with 404 IMAGE_NOT_FOUND.
+    stored.moderationStatus = 'hidden'
+    let hiddenError = null
+    await reportPet(
+      { user: ownerUser, body: baseBody },
+      responseRecorder(),
+      (err) => { hiddenError = err },
+    )
+    assert.equal(hiddenError?.status, 404)
+    assert.equal(hiddenError?.code, 'IMAGE_NOT_FOUND')
+    assert.equal(notificationCalls, 1)
+  } finally {
+    Pet.findOneAndUpdate = originalFindOneAndUpdate
+    Pet.findOne = originalFindOne
+    User.find = originalUserFind
+    User.aggregate = originalUserAggregate
+    Notification.bulkWrite = originalBulkWrite
+  }
+})

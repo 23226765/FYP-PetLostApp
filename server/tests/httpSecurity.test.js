@@ -14,7 +14,14 @@ async function startProbe(config) {
   const app = express()
   configureHttpSecurity(app, config)
   app.get('/api/probe', (req, res) => {
-    res.json({ ip: req.ip, protocol: req.protocol, secure: req.secure })
+    res.json({
+      ip: req.ip,
+      protocol: req.protocol,
+      secure: req.secure,
+      queryParser: app.get('query parser'),
+      speciesType: typeof req.query.species,
+      statusType: typeof req.query.status,
+    })
   })
   app.get('/uploads/probe.png', (_req, res) => {
     res.type('png').send(Buffer.from('not-a-real-image'))
@@ -196,6 +203,23 @@ test('production responses enable HSTS only after explicit production CORS confi
       'max-age=31536000; includeSubDomains',
     )
     assert.match(response.headers.get('content-security-policy') || '', /upgrade-insecure-requests/)
+  } finally {
+    await probe.close()
+  }
+})
+
+test('simple query parser prevents nested operator objects in URL query strings', async () => {
+  const probe = await startProbe(resolveHttpSecurityConfig({
+    TRUST_PROXY: 'false',
+    CORS_ORIGINS: 'http://localhost:3000',
+  }))
+  try {
+    const response = await fetch(`${probe.baseUrl}/api/probe?species[$ne]=Dog&status[$regex]=.*`)
+    assert.equal(response.status, 200)
+    const payload = await response.json()
+    assert.equal(payload.queryParser, 'simple')
+    assert.equal(payload.speciesType, 'undefined')
+    assert.equal(payload.statusType, 'undefined')
   } finally {
     await probe.close()
   }
