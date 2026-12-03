@@ -1,16 +1,17 @@
 ---
 name: fyp-qa-audit
-description: Run a read-only bug audit and automated Browser Subagent UI verification on the PetLost FYP app without modifying core source files.
+description: Run a read-only bug audit and non-mutating Browser Subagent UI verification on PetLostApp aligned with AUDIT_FINDINGS_CHECKLIST.md.
 ---
 
-# PetLost FYP QA & Browser Audit
+# PetLostApp Read-Only QA & Browser Audit
 
 1. **Static & Logic Audit (Read-Only):**
-   - Scan the repository for unhandled promise rejections, missing null checks, API error gaps, and race conditions in post creation or status updates.
-   - Output a prioritized bug table (Severity, File/Line, Issue, Minimal Fix) without modifying core source files.
-2. **End-to-End Browser Verification:**
-   - Launch the Browser Subagent against the local dev server.
-   - Test primary user journeys: Login, Create Lost Pet Post (with image and location), Filter/Search Feed, and View Pet Detail.
-   - Capture visual Artifacts (screenshots and flow recording) on mobile viewport dimensions for the FYP report.
-3. **Summary Report:**
-   - Save a Markdown QA report at `docs/qa-audit-report.md` summarizing passed flows, detected bugs, and minimal patches for GPT-Sol.
+   - Review `docs/development/AUDIT_FINDINGS_CHECKLIST.md` to avoid duplicating already-tracked closed items.
+   - Scan `src/`, `server/`, and `shared/` for unhandled promise rejections, missing null checks, Express/Mongoose validation or auth/privacy gaps, and async race conditions (e.g., Lost vs. Found status updates, media uploads, denied GPS permissions).
+   - Do NOT edit source files or mutate database/Atlas records. Never access `sample_mflix`.
+2. **Browser Verification (When Local Dev Server Is Available):**
+   - Launch the Browser Subagent against the local Vite dev server on mobile viewport dimensions.
+   - Verify core flows (Login, Feed/Search/Filter, Pet Detail, and non-destructive or isolated-fixture Post Creation) and capture screenshots/Artifacts for the FYP report.
+   - Never claim browser/live checks passed if the server or backend was unavailable.
+3. **Structured Audit Report:**
+   - Save the report to `docs/qa-audit-report.md` clearly separating: **Confirmed Defects**, **Suspected Risks**, and **Missing Verification** (noting exact file/line, reproduction steps, and minimal suggested patches).

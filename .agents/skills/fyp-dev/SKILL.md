@@ -1,14 +1,17 @@
 ---
 name: fyp-dev
-description: Implement a scoped feature or bug fix in the PetLost FYP matching existing GPT-Sol patterns, then verify the UI flow.
+description: Implement a scoped feature or bug fix in PetLostApp (Vue 3/TS + Express/Mongoose) matching existing Codex patterns, then verify safely.
 ---
 
-# PetLost Scoped Feature & Bug Implementation
+# PetLostApp Scoped Feature & Bug Implementation
 
-1. **Inspect Existing Patterns First:**
-   - Read the closest existing component, route, and API service in `PetLost` to match imports, state hooks, error handling, and minimalist UI styling.
+1. **Check Context & Existing Patterns First:**
+   - Consult `docs/development/AUDIT_FINDINGS_CHECKLIST.md` for current repair/verification status only (do not start unapproved checklist items).
+   - Inspect the closest existing Vue 3 component (`src/`), Express route/Mongoose model (`server/`), and shared types (`shared/`) to match naming, styling, localization/theme, and error-handling conventions.
 2. **Plan Minimal Changes:**
-   - Present a short implementation plan listing only the files to create or modify before editing code.
+   - Present a concise implementation plan listing only the files to create or modify. Do not add `npm` dependencies, mutate Atlas/live data, or access `sample_mflix` without explicit approval.
 3. **Implement & Verify:**
-   - Write clean, minimal edits adhering strictly to `AGENTS.md`.
-   - Run the local build/linter check and verify the updated flow using the Browser Subagent (capturing screenshots for FYP documentation if UI changed).
+   - Apply the smallest justified diff adhering strictly to `AGENTS.md`.
+   - Run relevant checks (`vitest`, `eslint`, or TypeScript/Vite build) and verify UI flows with the Browser Subagent when applicable (using isolated fixtures only).
+4. **Handoff Report:**
+   - Summarize changed files, exact checks run (distinguishing mocks, isolated DB tests, and browser checks), limitations, and Git state. Do not commit or push automatically.
