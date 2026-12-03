@@ -1,5 +1,7 @@
 # PetLostApp — original 22-finding audit checklist
 
+## Security hardening and frontend race repairs — 3 December 2026
+
 ## Additional workflow repairs — 29 October 2026
 
 These stable identifiers supplement, and do not renumber or change, the original 22 findings. They supersede only the corresponding older browser findings about privacy/theme rollback, rescue observation time and missing distance. Other historical browser findings and release/device limitations remain separate.
