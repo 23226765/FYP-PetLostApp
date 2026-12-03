@@ -108,7 +108,14 @@
         <p v-else-if="shareError" class="inline-error">{{ shareError }}</p>
         <p v-else-if="!conversations.length">{{ t('strays.shareEmpty') }}</p>
         <button v-for="conversation in conversations" :key="conversation.id" class="conversation" type="button" :disabled="sharing" @click="shareTo(conversation)">
-          <ManagedImage :src="imageUrl(conversation.pet.photo)" alt="" /><span><strong>{{ conversation.pet.participantName || conversation.pet.owner }}</strong><small>{{ t('strays.conversationAbout', { name: conversation.pet.name }) }}</small></span><AppIcon name="send" :size="18" />
+          <ManagedImage
+            v-if="shareConversationPhotoUrl(conversation.pet.photo)"
+            :src="shareConversationPhotoUrl(conversation.pet.photo)"
+            alt=""
+            @error="markSharePhotoFailed(shareConversationPhotoUrl(conversation.pet.photo))"
+          />
+          <span v-else class="conversation-avatar-placeholder" aria-hidden="true"><AppIcon name="paw" :size="20" /></span>
+          <span><strong>{{ conversation.pet.participantName || conversation.pet.owner }}</strong><small>{{ t('strays.conversationAbout', { name: conversation.pet.name }) }}</small></span><AppIcon name="send" :size="18" />
         </button>
       </section>
     </div>
@@ -120,7 +127,7 @@ import { REPORT_TIME_ZONE } from '../utils/hongKongDateTime'
 import ManagedImage from "../components/ManagedImage.vue"
 import UserAvatar from '../components/UserAvatar.vue'
 import PostPhotoGallery from '../components/PostPhotoGallery.vue'
-import { storedPostPhotos } from '../utils/imagePresentation'
+import { displayImageUrl, storedPostPhotos } from '../utils/imagePresentation'
 import PostPhotoEditor from '../components/PostPhotoEditor.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -156,7 +163,7 @@ const canDelete = computed(() => Boolean(props.user && stray.value?.canDelete &&
 const canUpdateStatus = computed(() => Boolean(props.user && stray.value?.canUpdateStatus))
 const manageBusy = computed(() => savingStatus.value || savingEdit.value || deleting.value)
 const blockedAuthor = ref(false)
-const shareOpen = ref(false); const shareLoading = ref(false); const shareError = ref(''); const sharing = ref(false); const conversations = ref<ChatConversation[]>([])
+const shareOpen = ref(false); const shareLoading = ref(false); const shareError = ref(''); const sharing = ref(false); const conversations = ref<ChatConversation[]>([]); const failedSharePhotos = ref(new Set<string>())
 let loadSequence = 0
 let commentLoadSequence = 0
 const rescueOptions = computed(() => ([{ value: 'reported' as const, label: rescueStatusLabel('reported') }, { value: 'rescue_dispatched' as const, label: rescueStatusLabel('rescue_dispatched') }, { value: 'rescued' as const, label: rescueStatusLabel('rescued') }]))
@@ -167,7 +174,13 @@ function updatePhotos(images: {url:string}[]) {
   if (!stray.value) return
   stray.value.photo = images[0]?.url || ''; stray.value.photos = images.map((image) => image.url)
 }
-function imageUrl(value: string) { try { const api = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.origin); return new URL(value, `${api.origin}/`).href } catch { return '' } }
+function shareConversationPhotoUrl(value?: string) {
+  const url = displayImageUrl(value)
+  return url && !failedSharePhotos.value.has(url) ? url : ''
+}
+function markSharePhotoFailed(url: string) {
+  if (url) failedSharePhotos.value = new Set([...failedSharePhotos.value, url])
+}
 function statusLabel(value: RescueStatus) { return rescueStatusLabel(value) }
 function conditionLabel(value: StrayReport['condition']) { return strayConditionLabel(value) }
 const animalLabel = computed(() => stray.value ? strayAnimalLabel(stray.value.species, stray.value.animalType) : '')
@@ -176,7 +189,7 @@ function requireUser() { if (props.user) return true; emit('auth-needed'); retur
 
 async function load() {
   const sequence = ++loadSequence
-  stray.value = null; comments.value = []; conversations.value = []; shareOpen.value = false; blockedAuthor.value = false
+  stray.value = null; comments.value = []; conversations.value = []; failedSharePhotos.value = new Set(); shareOpen.value = false; blockedAuthor.value = false
   draft.value = ''; commentSubmission = null; commenting.value = false; removingComment.value = ''
   commentsPage.value = 0; commentsHasMore.value = false; commentsLoading.value = false; commentError.value = ''
   savingStatus.value = false; savingEdit.value = false; deleting.value = false
@@ -293,7 +306,7 @@ async function removePost() {
 async function openShare() {
   if (!requireUser()) return
   const active = requestGuard()
-  shareOpen.value = true; shareLoading.value = true; shareError.value = ''
+  shareOpen.value = true; shareLoading.value = true; shareError.value = ''; failedSharePhotos.value = new Set()
   try { const inbox = await getChatInbox(); if (active()) conversations.value = inbox }
   catch (cause) { if (active()) shareError.value = translateApiError(cause, 'errors.loadConversations') }
   finally { if (active()) shareLoading.value = false }
@@ -324,5 +337,6 @@ onBeforeUnmount(() => { loadSequence += 1; window.removeEventListener('auth:chan
 .post-card { border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; margin-inline: -16px; }
 .post-card .hero { aspect-ratio: auto; min-height: 220px; }
 .post-card .hero img { width: 100%; height: auto; object-fit: contain; }
+.conversation-avatar-placeholder { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--color-surface-selected); color: var(--color-icon-primary); }
 .manage-card button:disabled,.comment-form button:disabled,.load-comments:disabled{opacity:.6;cursor:wait}.load-comments{min-height:44px;padding:8px 14px;border-radius:14px;background:var(--color-surface-selected);color:var(--color-text-accent)}
 </style>

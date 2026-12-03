@@ -327,6 +327,8 @@ describe('StrayDetailScreen community actions', () => {
     apiMocks.sendMessage.mockResolvedValue({ id: 'shared-message', petId: 'pet-one', sender: 'owner', text: 'Shared', createdAt: new Date().toISOString() })
     const wrapper = await render()
     await wrapper.findAll('.post-actions button')[2].trigger('click'); await flushPromises()
+    expect(wrapper.find('.conversation img').exists()).toBe(false)
+    expect(wrapper.find('.conversation-avatar-placeholder').exists()).toBe(true)
     await wrapper.get('.conversation').trigger('click'); await flushPromises()
     expect(apiMocks.sendMessage).toHaveBeenCalledWith('pet-one', expect.objectContaining({ participantId: 'finder-id', sharedStrayId: 'stray-one' }))
   })

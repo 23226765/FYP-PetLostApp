@@ -103,7 +103,11 @@
     "guidance": "Choose where your pet was last seen and confirm the point. Your current GPS location is only an optional starting point, not the last-seen place.",
     "required": "Select and confirm a valid last-seen point on the map or enter its coordinates before posting.",
     "mapUnavailable": "The map could not load. Enter the last-seen longitude and latitude below, then confirm the point. Your form has been kept.",
-    "secureIdUnavailable": "This browser cannot create a secure submission ID. Your input has been kept. Try an updated browser or a secure HTTPS connection, then retry."
+    "secureIdUnavailable": "This browser cannot create a secure submission ID. Your input has been kept. Try an updated browser or a secure HTTPS connection, then retry.",
+    "confirmLocation": "Confirm last-seen location",
+    "mapPickerLabel": "Select the pet's last-seen location on the map",
+    "fineTune": "Fine tune last-seen coordinates",
+    "selectBeforeContinue": "Select a last-seen location before continuing."
   },
   "rescueRepair": { "statusFailed": "Unable to update the rescue status. Please try again.", "editFailed": "Unable to save your changes. Your text has been kept.", "deleteFailed": "Unable to remove this post. Please try again.", "deleteCommentFailed": "Unable to remove this comment. Please try again.", "statusSaved": "Rescue status updated.", "editSaved": "Changes saved.", "moreComments": "Load more comments", "submissionConflict": "This submission ID was already used for different content. Your current text has been kept." },
   "mediaRecovery": { "limit": "Your stored-image safety limit has been reached. Remove unused images or contact support to recover abandoned uploads." },
@@ -182,7 +186,7 @@
     "login": "Log in",
     "fullName": "Full name",
     "namePlaceholder": "e.g. Emma Carter",
-    "emailPlaceholder": "you@example.com"
+    "emailPlaceholder": "you{'@'}example.com"
   },
   "settings": {
     "title": "Settings and activity",
@@ -264,6 +268,7 @@
     "loadingPrivacy": "Loading contact privacy...",
     "privacyPrivateSaved": "Contact details are now private on all reports.",
     "privacyAuthenticatedSaved": "Signed-in users can now access Call and WhatsApp options.",
+    "phoneRequiredForVisible": "Add a phone number in Account & privacy above so signed-in users can see Call and WhatsApp options.",
     "dangerZone": "Danger zone",
     "signInTitle": "Sign in to manage settings",
     "signInHelp": "Your alert radius and account preferences are linked to your PawRadar profile."
@@ -402,6 +407,7 @@
     "rewardOptional": "Reward (optional)",
     "contactName": "Contact name",
     "contactPhone": "Contact phone",
+    "contactPhoneAccountHint": "Call and WhatsApp buttons on your reports use the phone number saved in Settings > Account & privacy.",
     "posting": "POSTING...",
     "postAction": "POST LOST PET",
     "postDiscoveryHelp": "Nearby community members can discover the report through Radar.",
@@ -823,6 +829,9 @@
       "comment": "Comment",
       "message": "Message",
       "user": "Account"
+    },
+    "roles": {
+      "shelterAdmin": "Shelter administrator"
     }
   },
   "validation": {

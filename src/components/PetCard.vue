@@ -15,7 +15,7 @@
         <AppIcon name="paw" :size="42" />
         <small>{{ t(photoFallbackKey(pet.photo, pet.photos)) }}</small>
       </div>
-      <span class="sr-only">{{ t('pets.missingPhotoAlt', { name: pet.name, type: pet.breed || speciesLabel(pet.species) }) }}</span>
+      <span class="sr-only">{{ photoDescription }}</span>
       <span class="badge" :class="pet.status">
         {{ petStatusLabel(pet.status) }}
       </span>
@@ -55,7 +55,7 @@
       </header>
       <div class="photo-wrap feed-photo">
         <ManagedImage :priority="priority" v-if="photoUrl" :src="photoUrl" :alt="t('pets.photoAlt', { name: pet.name })" loading="lazy" referrerpolicy="no-referrer" @error="handleImageError" />
-        <div v-else class="photo-placeholder" :aria-label="t('pets.missingPhotoAlt', { name: pet.name, type: pet.breed || speciesLabel(pet.species) })" role="img"><AppIcon name="paw" :size="42" /><small>{{ t(photoFallbackKey(pet.photo, pet.photos)) }}</small></div>
+        <div v-else class="photo-placeholder" :aria-label="photoDescription" role="img"><AppIcon name="paw" :size="42" /><small>{{ t(photoFallbackKey(pet.photo, pet.photos)) }}</small></div>
       </div>
       <div class="feed-card-copy">
         <p class="feed-location"><AppIcon name="pin" :size="16" />{{ pet.district ? districtLabel(pet.district) : t('feedDesign.districtUnknown') }}<span v-if="isValidDistance(pet.distanceKm)"> · {{ pet.locationPrecision === 'approximate' ? t('feedDesign.approxDistance', { distance: t('common.kilometres', { count: pet.distanceKm }) }) : t('common.kilometres', { count: pet.distanceKm }) }}</span></p>
@@ -111,6 +111,11 @@ const sources = computed(() => {
   return props.feed ? photos.slice(0, 1) : photos
 })
 const photoUrl = computed(() => sources.value.find(source => !failedPhotos.value.has(source)) || '')
+const photoDescription = computed(() =>
+  props.pet.status === 'reunited'
+    ? t('pets.photoAlt', { name: props.pet.name })
+    : t('pets.missingPhotoAlt', { name: props.pet.name, type: props.pet.breed || speciesLabel(props.pet.species) }),
+)
 watch(sources, () => { failedPhotos.value = new Set() })
 function handleImageError() {
   // ManagedImage renders authenticated blob URLs. Comparing that DOM URL with
@@ -205,6 +210,10 @@ function handleImageError() {
 }
 
 .badge.sighted {
+  background: var(--teal);
+}
+
+.badge.reunited {
   background: var(--teal);
 }
 

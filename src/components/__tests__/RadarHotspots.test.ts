@@ -57,4 +57,19 @@ describe('honest hotspot coverage', () => {
     expect(wrapper.getComponent({ name: 'MapView' }).props('heatCells')).toEqual([])
     wrapper.unmount()
   })
+
+  it.each([
+    ['en', '0 pets missing nearby · 1 reunited', '1 pet missing nearby · 1 reunited'],
+    ['zh-HK', '附近有 0 隻走失寵物 · 1 隻已團聚', '附近有 1 隻走失寵物 · 1 隻已團聚'],
+    ['zh-CN', '附近有 0 只走失宠物 · 1 只已团聚', '附近有 1 只走失宠物 · 1 只已团聚'],
+  ] as const)('separates reunited pets from missing-nearby counts in %s', async (locale, zeroMissingText, mixedText) => {
+    i18n.global.locale.value = locale
+    const basePet = { id: 'p1', name: 'Maple', species: 'Dog' as const, breed: 'Collie', photo: '', owner: 'Owner', description: '', canViewContact: false, status: 'reunited' as const, location: 'Sha Tin', locationPrecision: 'approximate' as const, lastSeen: 'Today', postedAgo: '1h', mapX: 50, mapY: 50 }
+    const wrapper = createWrapper()
+    await wrapper.setProps({ pets: [basePet] })
+    expect(wrapper.get('.count').text()).toBe(zeroMissingText)
+    await wrapper.setProps({ pets: [basePet, { ...basePet, id: 'p2', status: 'lost' }] })
+    expect(wrapper.get('.count').text()).toBe(mixedText)
+    wrapper.unmount()
+  })
 })

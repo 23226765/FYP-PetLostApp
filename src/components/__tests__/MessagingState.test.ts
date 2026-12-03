@@ -222,3 +222,29 @@ it('retains search during polling, searches the public owner display name, and c
   await wrapper.setProps({ user: owner }); await flushPromises()
   expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
 })
+
+it('renders an intentional header paw fallback when pet photo is empty, demo, or fails to load', async () => {
+  const emptyWrapper = await chat()
+  expect(emptyWrapper.find('.pet-avatar-placeholder').exists()).toBe(true)
+  expect(emptyWrapper.find('.chat-header managed-image-stub').exists()).toBe(false)
+  expect(emptyWrapper.find('.bubble-avatar').exists()).toBe(false)
+
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+  await router.push('/'); await router.isReady()
+  const brokenWrapper = mount(Chat, {
+    props: { user: owner, pet: { ...pet, photo: 'https://example.test/broken-pet.webp' } },
+    global: {
+      plugins: [router],
+      stubs: {
+        ...stubs,
+        ManagedImage: { props: ['src'], emits: ['error'], template: '<img :src="src" @error="$emit(\'error\', $event)" />' },
+      },
+    },
+  })
+  await flushPromises()
+  expect(brokenWrapper.find('.chat-header img.pet-avatar').exists()).toBe(true)
+  await brokenWrapper.get('.chat-header img.pet-avatar').trigger('error')
+  expect(brokenWrapper.find('.chat-header img.pet-avatar').exists()).toBe(false)
+  expect(brokenWrapper.find('.pet-avatar-placeholder').exists()).toBe(true)
+  expect(brokenWrapper.find('.bubble-avatar').exists()).toBe(false)
+})

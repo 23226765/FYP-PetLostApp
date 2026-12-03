@@ -100,4 +100,20 @@ describe('registration-only password limit', () => {
     expect(localStorage.getItem('token')).toBe(action === 'account-switch' ? 'other-fixture-session' : null)
     wrapper.unmount()
   })
+
+  it.each(['en', 'zh-HK', 'zh-CN'] as const)('renders literal emailPlaceholder in %s without vue-i18n compiler errors', (locale) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      i18n.global.locale.value = locale
+      const wrapper = createWrapper()
+      expect(wrapper.get('input[type="email"]').attributes('placeholder')).toBe('you@example.com')
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect(warnSpy).not.toHaveBeenCalled()
+      wrapper.unmount()
+    } finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
 })

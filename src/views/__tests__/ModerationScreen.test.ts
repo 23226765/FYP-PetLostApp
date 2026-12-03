@@ -212,5 +212,33 @@ describe('ModerationScreen', () => {
     expect(wrapper.text()).toContain('安全审核')
     expect(wrapper.text()).toContain('待审核')
     expect(wrapper.text()).toContain('Maple')
+    expect(wrapper.get('.target-copy p:last-child').text()).toBe('狗 · 沙田区')
+  })
+
+  it('localizes stray moderation enum titles and subtitles without translating authored excerpts', async () => {
+    apiMocks.getModerationReports.mockResolvedValue({
+      reports: [{
+        ...report,
+        id: 'stray-report-id',
+        targetType: 'stray',
+        targetId: 'stray-id',
+        target: {
+          id: 'stray-id',
+          type: 'stray',
+          available: true,
+          title: 'Dog',
+          subtitle: 'Kowloon City · rescue_dispatched',
+          excerpt: 'Friendly dog spotted near park.',
+          photo: '',
+        },
+      }],
+      pagination: { page: 1, limit: 20, total: 1 },
+    })
+    applyAccountPreferences({ language: 'zh-CN', theme: 'light' })
+    const wrapper = await render(admin)
+    expect(wrapper.get('.target-copy h2').text()).toBe('狗')
+    expect(wrapper.get('.target-copy p:last-child').text()).toBe('九龙城区 · 已派出救援')
+    expect(wrapper.text()).toContain('Friendly dog spotted near park.')
+    expect(wrapper.text()).not.toContain('rescue_dispatched')
   })
 })

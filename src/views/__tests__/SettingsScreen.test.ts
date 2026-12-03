@@ -273,6 +273,21 @@ describe('SettingsScreen contact privacy', () => {
     expect(wrapper.emitted('updated')).toBeUndefined()
   })
 
+  it('shows the account-phone hint only when visible contact privacy is selected and account phone is blank', async () => {
+    const blankPhoneWrapper = await mountSettings({ ...user, phone: '' })
+    const blankRadios = blankPhoneWrapper.findAll('.contact-privacy input[type="radio"]')
+    expect(blankPhoneWrapper.find('.privacy-phone-hint').exists()).toBe(false)
+    await blankRadios[1].setValue(true)
+    expect(blankPhoneWrapper.get('.privacy-phone-hint').text()).toContain('Account & privacy')
+    blankPhoneWrapper.unmount()
+
+    const withPhoneWrapper = await mountSettings({ ...user, phone: '91234567' })
+    const phoneRadios = withPhoneWrapper.findAll('.contact-privacy input[type="radio"]')
+    await phoneRadios[1].setValue(true)
+    expect(withPhoneWrapper.find('.privacy-phone-hint').exists()).toBe(false)
+    withPhoneWrapper.unmount()
+  })
+
   it('shows a safe error without changing the current-user state', async () => {
     apiMocks.updateContactPrivacy.mockRejectedValue(new Error('Unable to save preference.'))
     const wrapper = await mountSettings()

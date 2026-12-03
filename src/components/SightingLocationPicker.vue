@@ -24,7 +24,7 @@
       ref="mapElement"
       class="picker-map"
       role="application"
-      :aria-label="t('sightings.mapPickerLabel')"
+      :aria-label="mapLabel || t('sightings.mapPickerLabel')"
     />
 
     <button
@@ -37,7 +37,7 @@
       {{ locating ? t('sightings.findingLocation') : t('sightings.useCurrentLocation') }}
     </button>
 
-    <div class="coordinate-fields" :aria-label="t('sightings.fineTune')">
+    <div class="coordinate-fields" :aria-label="fineTuneLabel || t('sightings.fineTune')">
       <label>
         <span>{{ t('sightings.latitude') }}</span>
         <input
@@ -80,7 +80,7 @@
       @click="confirmLocation"
     >
       <AppIcon name="check" :size="18" />
-      {{ modelValue ? t('sightings.locationConfirmed') : t('sightings.confirmLocation') }}
+      {{ modelValue ? t('sightings.locationConfirmed') : (confirmLabel || t('sightings.confirmLocation')) }}
     </button>
   </section>
 </template>
@@ -101,6 +101,10 @@ const props = defineProps<{
   initialCenter?: CoordinatePair | null
   title?: string
   guidance?: string
+  confirmLabel?: string
+  mapLabel?: string
+  fineTuneLabel?: string
+  selectRequiredMessage?: string
   disabled?: boolean
 }>()
 
@@ -227,7 +231,7 @@ async function useCurrentLocation() {
 function confirmLocation() {
   if (props.disabled || disposed) return
   if (!draftLocation.value) {
-    locationError.value = t('sightings.selectBeforeContinue')
+    locationError.value = props.selectRequiredMessage || t('sightings.selectBeforeContinue')
     return
   }
   emit('update:modelValue', [...draftLocation.value] as CoordinatePair)
