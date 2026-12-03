@@ -1,9 +1,32 @@
 import mongoose from 'mongoose'
+import { imageError } from './imageErrors.js'
 import { isContentVisible } from './moderationVisibility.js'
 
 const id = (value) => String(value?._id ?? value ?? '').toLowerCase()
 export function submissionConflict() {
   return Object.assign(new Error('Submission ID was already used for different content.'), { status: 409, code: 'SUBMISSION_CONFLICT' })
+}
+export function assertPetReplay(doc, values) {
+  if (!isContentVisible(doc)) throw imageError('IMAGE_NOT_FOUND')
+  const coords = doc.location?.coordinates
+  const sameCoords = Array.isArray(coords) && coords.length === 2
+    && Number(coords[0]) === Number(values.location.coordinates[0])
+    && Number(coords[1]) === Number(values.location.coordinates[1])
+  if (
+    doc.name !== values.name
+    || doc.species !== values.species
+    || (doc.breed || '') !== (values.breed || '')
+    || (doc.district || '') !== (values.district || '')
+    || (doc.description || '') !== (values.description || '')
+    || (doc.details || '') !== (values.details || '')
+    || (doc.reward || '') !== (values.reward || '')
+    || (doc.ownerName || '') !== (values.ownerName || '')
+    || (doc.ownerPhone || '') !== (values.ownerPhone || '')
+    || (doc.locationName || '') !== (values.locationName || '')
+    || !sameCoords
+    || (doc.imageIds || []).length > 0
+    || Boolean(doc.photo)
+  ) throw submissionConflict()
 }
 export function assertCommentReplay(doc, values) {
   if (!isContentVisible(doc)) throw Object.assign(new Error('Comment unavailable.'), { status: 404 })

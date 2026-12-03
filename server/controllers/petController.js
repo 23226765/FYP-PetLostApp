@@ -25,7 +25,8 @@ import {
   setLocationPrivacyHeaders,
 } from '../services/locationPrivacy.js'
 import { blockedUserIdsFor } from '../services/trustSafety.js'
-import { visibleContentFilter, isContentVisible } from '../services/moderationVisibility.js'
+import { visibleContentFilter } from '../services/moderationVisibility.js'
+import { assertPetReplay, upsertSubmission } from '../services/submissionIdentity.js'
 import { parsePetMapQuery, petMapPipeline, publicPetMapResult, PET_MAP_QUERY_OPTIONS } from '../services/petMapQuery.js'
 
 /* ───────────────────────── Helpers ───────────────────────── */
@@ -81,6 +82,8 @@ function sightingTime(sighting) {
 const DEFAULT_PAGE_SIZE = 50
 const MAX_PAGE_SIZE = 100
 const PHONE_PATTERN = /^\+?[\d\s().-]{8,30}$/
+const PET_SPECIES = new Set(['Dog', 'Cat', 'Other'])
+const PET_STATUSES = new Set(['lost', 'sighted', 'reunited'])
 const HK_DISTRICTS = new Set([
   'Central and Western', 'Eastern', 'Southern', 'Wan Chai',
   'Kowloon City', 'Kwun Tong', 'Sham Shui Po', 'Wong Tai Sin', 'Yau Tsim Mong',
@@ -262,6 +265,12 @@ export async function listPets(req, res, next) {
   try {
     setLocationPrivacyHeaders(res)
     const { species, status, breed, district } = req.query
+    if (species !== undefined && species !== '' && (typeof species !== 'string' || !PET_SPECIES.has(species))) {
+      return res.status(400).json({ error: 'Invalid species filter.' })
+    }
+    if (status !== undefined && status !== '' && (typeof status !== 'string' || !PET_STATUSES.has(status))) {
+      return res.status(400).json({ error: 'Invalid status filter.' })
+    }
     if (district && !HK_DISTRICTS.has(normalizedText(district, 80))) {
       return res.status(400).json({ error: 'Invalid Hong Kong district.' })
     }
@@ -406,6 +415,12 @@ export async function getNearbyPets(req, res, next) {
   try {
     setLocationPrivacyHeaders(res)
     const { lat, lng, radiusKm, species, status, breed, district } = req.query
+    if (species !== undefined && species !== '' && (typeof species !== 'string' || !PET_SPECIES.has(species))) {
+      return res.status(400).json({ error: 'Invalid species filter.' })
+    }
+    if (status !== undefined && status !== '' && (typeof status !== 'string' || !PET_STATUSES.has(status))) {
+      return res.status(400).json({ error: 'Invalid status filter.' })
+    }
     if (district && !HK_DISTRICTS.has(normalizedText(district, 80))) {
       return res.status(400).json({ error: 'Invalid Hong Kong district.' })
     }
@@ -750,10 +765,8 @@ export async function reportPet(req, res, next) {
         values, imageIds, idempotencyFilter: filter })
       pet = result.doc; duplicate = result.duplicate
     } else if (filter) {
-      pet = await Pet.findOne(filter)
-      if (pet && !isContentVisible(pet)) throw imageError('IMAGE_NOT_FOUND')
-      duplicate = Boolean(pet)
-      if (!pet) pet = await Pet.findOneAndUpdate(filter, { $setOnInsert: values }, { upsert: true, new: true, setDefaultsOnInsert: true })
+      const result = await upsertSubmission(Pet, filter, values, (existing) => assertPetReplay(existing, values))
+      pet = result.doc; duplicate = result.duplicate
     } else pet = await Pet.create(values)
 
     try {

@@ -148,6 +148,7 @@ export function apiNoStore(_req, res, next) {
 
 export function configureHttpSecurity(app, config) {
   app.set('trust proxy', config.trustProxy)
+  app.set('query parser', 'simple')
   app.disable('x-powered-by')
   app.use(createSecurityHeaders({ production: config.production }))
   app.use('/api', apiNoStore)
