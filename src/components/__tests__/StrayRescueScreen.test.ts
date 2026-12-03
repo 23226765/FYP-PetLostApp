@@ -38,7 +38,7 @@ async function render(initial: StrayReport[] = [stray], pending?: Promise<StrayR
     global: { plugins: [router], stubs: {
       AppIcon: { template: '<span />' },
       MapView: { props: ['strays'], template: '<div class="map-stub">{{ strays.length }}</div>' },
-      SightingLocationPicker: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button class="location-stub" type="button" @click="$emit(\'update:modelValue\', [114.18, 22.29])">Select location</button>' },
+      SightingLocationPicker: { name: 'SightingLocationPicker', props: ['modelValue', 'disabled'], emits: ['update:modelValue'], template: '<button class="location-stub" type="button" :disabled="disabled" @click="$emit(\'update:modelValue\', [114.18, 22.29])">Select location</button>' },
     } },
   })
   await flushPromises()
@@ -262,5 +262,68 @@ describe('Stray community feed and report flow', () => {
     const animalTypeInput = wrapper.get('.report-sheet input[maxlength="80"]')
     await animalTypeInput.setValue('Rabbit')
     expect((animalTypeInput.element as HTMLInputElement).value).toBe('Rabbit')
+  })
+
+  it('snapshots confirmed coordinates during upload, locks sheet dismissal, and ignores late navigation after unmount', async () => {
+    localStorage.setItem('token', 'fictional-snapshot-token')
+    apiMocks.discardManagedImage.mockResolvedValue(undefined)
+    let finishUpload!: (value: { id: string; url: string }) => void
+    let finishReport!: (value: StrayReport) => void
+    apiMocks.uploadManagedImage.mockReturnValue(new Promise((resolve) => { finishUpload = resolve }))
+    apiMocks.reportStray.mockReturnValue(new Promise((resolve) => { finishReport = resolve }))
+    const { wrapper, router } = await render([])
+    await wrapper.get('.report-button').trigger('click')
+    const input = wrapper.get('input[type=file]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['png'], 'test.png', { type: 'image/png' })] })
+    await input.trigger('change')
+    await wrapper.get('.location-stub').trigger('click')
+    const selects = wrapper.findAll('.report-sheet select')
+    await selects[0].setValue('Cat'); await selects[1].setValue('healthy'); await selects[2].setValue('Wan Chai')
+    await wrapper.find('.report-sheet input[placeholder="Street, landmark, or park"]').setValue('Market entrance')
+    await wrapper.get('.report-sheet textarea').setValue('Calm ginger cat near the entrance')
+    await wrapper.get('input[type="datetime-local"]').setValue('2026-01-01T00:01:02.345')
+
+    await wrapper.get('.report-sheet').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('.location-stub').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.detail-heading button').attributes('disabled')).toBeDefined()
+    // Simulate backdrop click and mid-upload coordinate clear; neither may close sheet or null submitted coordinates.
+    await wrapper.get('.scrim').trigger('click')
+    expect(wrapper.find('.report-sheet').exists()).toBe(true)
+    wrapper.findComponent({ name: 'SightingLocationPicker' }).vm.$emit('update:modelValue', null)
+    await flushPromises()
+
+    finishUpload({ id: '123456789012345678901234', url: '/api/uploads/managed/123456789012345678901234/preview' })
+    await flushPromises()
+    expect(apiMocks.reportStray).toHaveBeenCalledWith(expect.objectContaining({
+      coordinates: [114.18, 22.29],
+      imageIds: ['123456789012345678901234'],
+    }))
+
+    // Unmounting before reportStray settles must not hijack router navigation.
+    wrapper.unmount()
+    finishReport({ ...stray, id: 'late-stray' })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('shows visible feed error on bookmark failure without leaking into the report modal and blocks duplicate taps', async () => {
+    let rejectSave!: (error: Error) => void
+    apiMocks.setStraySaved.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectSave = reject }))
+    const { wrapper } = await render()
+    const saveButton = wrapper.findAll('.card-actions button')[1]
+    await saveButton.trigger('click')
+    expect(saveButton.attributes('disabled')).toBeDefined()
+    await saveButton.trigger('click')
+    expect(apiMocks.setStraySaved).toHaveBeenCalledTimes(1)
+
+    rejectSave(new Error('Network down'))
+    await flushPromises()
+    expect(wrapper.get('.save-error').text()).toBe(i18n.global.t('errors.updateSaved'))
+    expect(saveButton.attributes('disabled')).toBeUndefined()
+    // Opening the report modal must not show the bookmark error inside form-error.
+    await wrapper.get('.report-button').trigger('click')
+    expect(wrapper.find('.form-error').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

@@ -24,10 +24,12 @@ const leafletState = vi.hoisted(() => ({
   heatOptions: null as Record<string, unknown> | null,
 }))
 
-vi.mock('leaflet.markercluster', () => ({}))
-vi.mock('../../services/geolocation', () => ({
+const geolocationMocks = vi.hoisted(() => ({
   getCurrentLocation: vi.fn(),
+  isLocationPermissionDenied: vi.fn(() => false),
 }))
+vi.mock('leaflet.markercluster', () => ({}))
+vi.mock('../../services/geolocation', () => geolocationMocks)
 vi.mock('leaflet', () => {
   const mapInstance: any = {
     setView: leafletState.setView,
@@ -355,5 +357,46 @@ describe('MapView sighting trajectory', () => {
 
     expect(leafletState.heatPoints).toEqual([[22.379, 114.187, 0.82]])
     expect(leafletState.heatOptions).toEqual(expect.objectContaining({ max: 1, radius: 28 }))
+  })
+
+  it('initializes immediately at HK_CENTER without blocking on pending geolocation and skips GPS when permission is already denied', async () => {
+    vi.clearAllMocks()
+    let finishGps!: (coords: { lat: number; lng: number }) => void
+    geolocationMocks.isLocationPermissionDenied.mockReturnValue(false)
+    geolocationMocks.getCurrentLocation.mockReturnValueOnce(new Promise((resolve) => { finishGps = resolve }))
+
+    const wrapper = mount(MapView, { props: { pets: [], center: null, radiusKm: 5 } })
+    await flushPromises()
+    // Map renders immediately at HK_CENTER while geolocation is still pending.
+    expect(L.map).toHaveBeenCalledTimes(1)
+    expect(L.map).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({ center: [22.2825, 114.1897] }))
+    expect(geolocationMocks.getCurrentLocation).toHaveBeenCalledTimes(1)
+
+    finishGps({ lat: 22.35, lng: 114.12 })
+    await flushPromises()
+    expect(leafletState.setView).toHaveBeenCalledWith([22.35, 114.12])
+    wrapper.unmount()
+
+    // When permission was already denied in this session, remounting skips getCurrentLocation completely.
+    vi.clearAllMocks()
+    geolocationMocks.isLocationPermissionDenied.mockReturnValue(true)
+    const deniedWrapper = mount(MapView, { props: { pets: [], center: null, radiusKm: 5 } })
+    await flushPromises()
+    expect(L.map).toHaveBeenCalledTimes(1)
+    expect(geolocationMocks.getCurrentLocation).not.toHaveBeenCalled()
+    expect(deniedWrapper.get('.location-notice').text()).toBeTruthy()
+    deniedWrapper.unmount()
+    geolocationMocks.isLocationPermissionDenied.mockReturnValue(false)
+  })
+
+  it.each(['en', 'zh-HK', 'zh-CN'] as const)('catches L.map initialization errors cleanly with localized feedback in %s', async (locale) => {
+    const { i18n } = await import('../../i18n')
+    i18n.global.locale.value = locale
+    vi.mocked(L.map).mockImplementationOnce(() => { throw new Error('Container init failed') })
+    const wrapper = mount(MapView, { props: { pets: [], center: { lat: 22.3, lng: 114.17 } } })
+    await flushPromises()
+    expect(wrapper.get('.map-init-notice').text()).toBe(i18n.global.t('mapStatus.initFailed'))
+    wrapper.unmount()
+    i18n.global.locale.value = 'en'
   })
 })

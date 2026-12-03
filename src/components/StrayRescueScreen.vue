@@ -60,6 +60,7 @@
       <strong>{{ t('strays.nearbyReports', { count: strays.length }, strays.length) }}</strong>
       <span>{{ t('radar.locationRadius', { location: '', radius: radiusKm }).replace(/^\s*[,，]\s*/, '') }}</span>
     </div>
+    <p v-if="saveError" class="save-error" role="alert">{{ saveError }}</p>
 
     <div v-if="loading" class="state" :class="{ 'feed-loading': view === 'list' }"><p role="status" class="loading-copy">{{ t('strays.loadingReports') }}</p><template v-if="view === 'list'"><div v-for="index in 2" :key="index" class="feed-skeleton" aria-hidden="true"><div class="feed-skeleton-head"><span class="feed-skeleton-line" /><span class="feed-skeleton-line short" /></div><div class="feed-skeleton-photo" /><div class="feed-skeleton-foot"><span class="feed-skeleton-line" /><span class="feed-skeleton-line short" /></div></div></template><span v-else class="spinner" aria-hidden="true" /></div>
     <div v-else-if="error" class="state error" role="alert">
@@ -84,7 +85,7 @@
         </div>
         <div class="card-actions">
           <button type="button" @click.stop="openComments(stray)"><AppIcon name="message" :size="20" />{{ t('feedUsability.viewComments') }}</button>
-          <button type="button" :class="{ active: stray.isSaved }" :aria-pressed="stray.isSaved" @click.stop="toggleSave(stray)"><AppIcon name="bookmark" :size="20" />{{ stray.isSaved ? t('strays.unsave') : t('strays.save') }}</button>
+          <button type="button" :class="{ active: stray.isSaved }" :disabled="savingStrayIds.has(stray.id)" :aria-pressed="stray.isSaved" @click.stop="toggleSave(stray)"><AppIcon name="bookmark" :size="20" />{{ stray.isSaved ? t('strays.unsave') : t('strays.save') }}</button>
           <button type="button" @click.stop="openStray(stray, true)"><AppIcon name="send" :size="20" />{{ t('strays.share') }}</button>
         </div>
         <div class="card-body">
@@ -111,12 +112,12 @@
     />
 
     <Transition name="fade">
-      <div v-if="showReportForm" class="scrim" @click.self="showReportForm = false">
+      <div v-if="showReportForm" class="scrim" @click.self="closeReportForm">
         <form class="report-sheet" @submit.prevent="submitReport">
           <div class="grab" />
           <div class="detail-heading">
             <div><p class="eyebrow">{{ t('strays.newReport') }}</p><h2>{{ t('strays.animalDetails') }}</h2></div>
-            <button type="button" :aria-label="t('strays.closeForm')" @click="showReportForm = false"><AppIcon name="close" :size="20" /></button>
+            <button type="button" :disabled="submitting" :aria-label="t('strays.closeForm')" @click="closeReportForm"><AppIcon name="close" :size="20" /></button>
           </div>
           <PostPhotoPicker :draft="imageUpload" :disabled="submitting" />
           <div class="form-grid">
@@ -128,7 +129,7 @@
           <label><span>{{ t('strays.locationDescription') }}</span><input v-model="form.locationName" required :placeholder="t('strays.locationDescriptionPlaceholder')" /></label>
           <label><span>{{ t('strays.observation') }}</span><textarea v-model="form.description" rows="3" required :placeholder="t('strays.observationPlaceholder')" /></label>
           <label><span>{{ t('strays.observedAt') }}</span><input v-model="form.observedAt" required type="datetime-local" step="0.001" :max="maxObservedAt" /></label>
-          <SightingLocationPicker v-model="form.coordinates" :initial-center="initialPickerCenter" :title="t('strays.whereAnimal')" />
+          <SightingLocationPicker v-model="form.coordinates" :initial-center="initialPickerCenter" :title="t('strays.whereAnimal')" :disabled="submitting" />
           <p v-if="reportError" class="form-error" role="alert">{{ reportError }}</p>
           <button class="submit-button" type="submit" :disabled="submitting">
             <AppIcon name="radar" :size="19" />{{ submitLabel }}
@@ -191,10 +192,13 @@ const failedImages = ref(new Set<string>())
 const showReportForm = ref(false)
 const submitting = ref(false)
 const reportError = ref('')
+const saveError = ref('')
+const savingStrayIds = ref(new Set<string>())
 const uploadStage = ref<'idle' | 'uploading' | 'posting'>('idle')
 const imageUpload = usePostPhotos('stray')
 watch(showReportForm, (open) => { if (!open && imageUpload.busy.value) imageUpload.cancel() })
 let requestSequence = 0
+let submitSequence = 0
 let abortController: AbortController | null = null
 
 const form = reactive({
@@ -233,6 +237,8 @@ async function loadStrays() {
   abortController = controller
   loading.value = true
   error.value = ''
+  saveError.value = ''
+  savingStrayIds.value = new Set()
   strays.value = []
   const center = props.userLocation || HK_CENTER
   try {
@@ -260,21 +266,46 @@ function openReportForm() {
   showReportForm.value = true
 }
 
+function closeReportForm() {
+  if (submitting.value) return
+  submitSequence += 1
+  showReportForm.value = false
+}
+
 function openStray(stray: StrayReport, share = false) { void router.push({ path: `/strays/${stray.id}`, query: share ? { share: '1' } : undefined }) }
 function openComments(stray: StrayReport) { void router.push({ path: `/strays/${stray.id}`, hash: '#comments' }) }
 function openCommentComposer(stray: StrayReport) { void router.push({ path: `/strays/${stray.id}`, hash: '#write-comment' }) }
 
 async function toggleSave(stray: StrayReport) {
   if (!props.user) { emit('auth-needed'); return }
+  if (savingStrayIds.value.has(stray.id)) return
+  const strayId = stray.id
+  const userId = props.user.id
+  const sequence = requestSequence
+  const context = captureAuthContext()
+  const active = () => !disposed && sequence === requestSequence && props.user?.id === userId && isAuthContextCurrent(context)
   const target = !stray.isSaved
-  try { stray.isSaved = await setStraySaved(stray.id, target) }
-  catch (cause) { reportError.value = translateApiError(cause, 'errors.updateSaved') }
+  saveError.value = ''
+  savingStrayIds.value = new Set([...savingStrayIds.value, strayId])
+  try {
+    const nextSaved = await setStraySaved(strayId, target)
+    if (active()) stray.isSaved = nextSaved
+  } catch (cause) {
+    if (active()) saveError.value = translateApiError(cause, 'errors.updateSaved')
+  } finally {
+    if (!disposed) {
+      const next = new Set(savingStrayIds.value)
+      next.delete(strayId)
+      savingStrayIds.value = next
+    }
+  }
 }
 
 async function submitReport() {
   if (submitting.value) return
   const context = captureAuthContext()
-  const active = () => !disposed && isAuthContextCurrent(context)
+  const sequence = ++submitSequence
+  const active = () => !disposed && sequence === submitSequence && showReportForm.value && isAuthContextCurrent(context)
   submitting.value = true
   reportError.value = ''
   try {
@@ -284,23 +315,23 @@ async function submitReport() {
     if (form.species === 'Other' && !form.animalType.trim()) throw new Error(t('strayAnimal.typeRequired'))
     const observedAt = fromHongKongDateTimeInput(form.observedAt)
     if (!observedAt || Date.parse(observedAt) > Date.now()) throw Object.assign(new Error('Invalid observation time'), { apiCode: 'OBSERVED_TIME_INVALID' })
-    uploadStage.value = 'uploading'
-    const imageIds = await imageUpload.ensure()
-    if (!active()) return
-    uploadStage.value = 'posting'
-    const created = await reportStray({
+    const snapshot = {
       species: form.species,
       animalType: form.species === 'Other' ? form.animalType.trim() : undefined,
       condition: form.condition,
       district: form.district,
       locationName: form.locationName,
       description: form.description,
-      imageIds,
-      coordinates: form.coordinates,
+      coordinates: [...form.coordinates] as [number, number],
       observedAt,
-      rescueStatus: 'reported',
+      rescueStatus: 'reported' as const,
       submissionId: form.submissionId,
-    })
+    }
+    uploadStage.value = 'uploading'
+    const imageIds = await imageUpload.ensure()
+    if (!active()) return
+    uploadStage.value = 'posting'
+    const created = await reportStray({ ...snapshot, imageIds })
     if (!active()) return
     strays.value = [created, ...strays.value.filter((item) => item.id !== created.id)]
     showReportForm.value = false
@@ -314,7 +345,12 @@ async function submitReport() {
     await router.push(`/strays/${created.id}`)
   } catch (caught) {
     if (active() && (caught as { apiCode?: string })?.apiCode !== 'IMAGE_CANCELLED') reportError.value = translateApiError(caught, 'errors.submitStray')
-  } finally { if (active()) { submitting.value = false; uploadStage.value = 'idle' } }
+  } finally {
+    if (!disposed && sequence === submitSequence && isAuthContextCurrent(context)) {
+      submitting.value = false
+      uploadStage.value = 'idle'
+    }
+  }
 }
 
 watch(
@@ -326,7 +362,7 @@ watch(() => props.reportRequest, (value, previous) => {
   if (value && value !== previous) openReportForm()
 }, { immediate: true })
 let disposed = false
-onBeforeUnmount(() => { disposed = true; requestSequence += 1; abortController?.abort() })
+onBeforeUnmount(() => { disposed = true; requestSequence += 1; submitSequence += 1; abortController?.abort() })
 </script>
 
 <style scoped>
@@ -414,6 +450,7 @@ select:focus, input:focus, textarea:focus { border-color: var(--color-border-acc
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .location-note { display: flex; align-items: center; gap: 5px; color: var(--ink-muted); font-size: 11.5px; font-weight: 650; }
 .form-error { color: var(--color-text-urgent); font-size: 12.5px; font-weight: 750; }
+.save-error { margin: 0 16px 12px; color: var(--color-text-urgent); font-size: 13px; font-weight: 700; }
 .submit-button { width: 100%; border-radius: var(--radius-md); }
 .submit-button:disabled { border: 1px solid var(--color-disabled-border); background: var(--color-disabled-surface); color: var(--color-disabled-text); cursor: not-allowed; box-shadow: none; }
 .fade-enter-active, .fade-leave-active { transition: opacity .2s ease; }

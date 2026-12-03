@@ -6,6 +6,9 @@
       role="application"
       :aria-label="showHeatmap ? t('radar.mapHeatLabel') : strays?.length ? t('radar.mapStraysLabel') : t('radar.mapPetsLabel')"
     ></div>
+    <p v-if="mapInitError" class="map-init-notice" role="alert">
+      {{ mapInitError }}
+    </p>
     <p v-if="tilesFailed" class="tile-notice" role="alert">{{ t('mapStatus.tilesFailed') }}</p>
     <p v-if="heatmapError" class="heatmap-notice" role="alert">
       {{ heatmapError }}
@@ -30,7 +33,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
 import type { Pet, Sighting, MapPetMarker, MapBounds, MapViewChange } from '../types/pet'
 import type { StrayReport } from '../types/stray'
 import type { HotspotCell } from '../types/analytics'
-import { getCurrentLocation } from '../services/geolocation'
+import { getCurrentLocation, isLocationPermissionDenied } from '../services/geolocation'
 import { protectedImagePath } from '../utils/managedImages'
 import { createProtectedMapImages } from '../utils/protectedMapImages'
 import { translateApiError, useAppI18n } from '../i18n'
@@ -100,6 +103,7 @@ let heatPluginPromise: Promise<void> | null = null
 const trajectoryMarkers = new Map<string, L.Marker>()
 
 const locationMessage = ref<string | null>(null)
+const mapInitError = ref('')
 const heatmapError = ref('')
 const trajectoryPointCount = ref(0)
 const showTrajectoryEmpty = computed(
@@ -185,26 +189,26 @@ function propCenter(): [number, number] | null {
   return props.center ? validLatLng(props.center.lat, props.center.lng) : null
 }
 
-async function resolveCenter(): Promise<{
-  coordinates: [number, number]
-  showUserMarker: boolean
-}> {
-  const suppliedCenter = propCenter()
-  if (suppliedCenter) {
-    locationMessage.value = null
-    return { coordinates: suppliedCenter, showUserMarker: true }
+async function resolvePassiveUserLocation(request: number) {
+  if (typeof isLocationPermissionDenied === 'function' && isLocationPermissionDenied()) {
+    if (!disposed && request === centerRequest && !propCenter()) {
+      locationMessage.value = t('radar.locationUnavailable')
+    }
+    return
   }
 
   try {
     const { lat, lng } = await getCurrentLocation()
+    if (disposed || request !== centerRequest || propCenter()) return
     const coordinates = validLatLng(lat, lng)
     if (!coordinates) throw new Error('Invalid coordinates returned by geolocation')
 
     locationMessage.value = null
-    return { coordinates, showUserMarker: true }
+    applyCenter(coordinates, true)
   } catch {
-    locationMessage.value = t('radar.locationUnavailable')
-    return { coordinates: HK_CENTER, showUserMarker: false }
+    if (!disposed && request === centerRequest && !propCenter()) {
+      locationMessage.value = t('radar.locationUnavailable')
+    }
   }
 }
 
@@ -534,95 +538,131 @@ function scheduleInvalidateSize() {
   })
 }
 
+function cleanupMapInstance() {
+  baseTiles?.off()
+  failedTiles.clear()
+  baseTiles = null
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  window.removeEventListener('resize', scheduleInvalidateSize)
+  if (invalidateFrame !== null) {
+    window.cancelAnimationFrame(invalidateFrame)
+    invalidateFrame = null
+  }
+  try { map?.remove() } catch { /* ignore partial Leaflet teardown errors */ }
+  map = null
+  markersLayer = null
+  trajectoryLayer = null
+  trajectoryRouteLayer = null
+  trajectoryMarkers.clear()
+  straysLayer = null
+  radiusCircle = null
+  userMarker = null
+  heatLayer = null
+}
+
 async function initialiseMap() {
   const request = ++centerRequest
-  const resolved = await resolveCenter()
+  mapInitError.value = ''
 
-  // Permission prompts can outlive this component or a newer center update.
+  // Yield one microtask so immediate unmount during navigation never creates an orphan map.
+  await Promise.resolve()
   if (disposed || request !== centerRequest || !mapEl.value) return
 
-  const latestSuppliedCenter = propCenter()
-  const center = latestSuppliedCenter ?? resolved.coordinates
-  const showUserMarker = Boolean(latestSuppliedCenter) || resolved.showUserMarker
-  if (latestSuppliedCenter) locationMessage.value = null
+  const suppliedCenter = propCenter()
+  const center = suppliedCenter ?? HK_CENTER
+  const showUserMarker = Boolean(suppliedCenter)
+  if (suppliedCenter) locationMessage.value = null
 
-  map = L.map(mapEl.value, {
-    center, zoom: props.initialZoom || 13,
-    // The dedicated overview needs a close fit at mobile widths. Route all its
-    // container/window resizing through the classified invalidation above.
-    ...(props.fillHeight ? { zoomSnap: 0.25, trackResize: false } : {}),
-  })
-  if (props.initialBounds) {
-    const { west, south, east, north } = props.initialBounds
-    const lower = validLatLng(south, west), upper = validLatLng(north, east)
-    if (lower && upper && west < east && south < north) map.fitBounds([lower, upper], { padding: [12, 12], animate: false })
-  }
-  const emitView = (initial = false) => {
-    if (!map || disposed) return
-    const current = map.getCenter(), bounds = map.getBounds()
-    emit('view-change', { lat: current.lat, lng: current.lng, zoom: map.getZoom(), bounds: { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, initial, ...(invalidatingSize ? { reason: 'resize' as const } : {}) })
-  }
-  if (props.fillHeight) map.on('moveend', () => emitView())
+  try {
+    map = L.map(mapEl.value, {
+      center, zoom: props.initialZoom || 13,
+      // The dedicated overview needs a close fit at mobile widths. Route all its
+      // container/window resizing through the classified invalidation above.
+      ...(props.fillHeight ? { zoomSnap: 0.25, trackResize: false } : {}),
+    })
+    if (props.initialBounds) {
+      const { west, south, east, north } = props.initialBounds
+      const lower = validLatLng(south, west), upper = validLatLng(north, east)
+      if (lower && upper && west < east && south < north) map.fitBounds([lower, upper], { padding: [12, 12], animate: false })
+    }
+    const emitView = (initial = false) => {
+      if (!map || disposed) return
+      const current = map.getCenter(), bounds = map.getBounds()
+      emit('view-change', { lat: current.lat, lng: current.lng, zoom: map.getZoom(), bounds: { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() }, initial, ...(invalidatingSize ? { reason: 'resize' as const } : {}) })
+    }
+    if (props.fillHeight) map.on('moveend', () => emitView())
 
-  baseTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap contributors',
-  }).on('tileerror', tileFailed).on('tileload', tileRecovered).on('tileunload', tileRecovered).addTo(map)
+    baseTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).on('tileerror', tileFailed).on('tileload', tileRecovered).on('tileunload', tileRecovered).addTo(map)
 
-  markersLayer = (props.clusterPets ? L.markerClusterGroup({
-    maxClusterRadius: 42, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
-    iconCreateFunction: cluster => L.divIcon({ className: '', html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('discoveryMap.cluster', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`, iconSize: [38, 38] }),
-  }) : L.layerGroup()).addTo(map)
-  trajectoryRouteLayer = L.layerGroup().addTo(map)
-  trajectoryLayer = L.markerClusterGroup({
-    maxClusterRadius: 26,
-    showCoverageOnHover: false,
-    spiderfyOnMaxZoom: true,
-    zoomToBoundsOnClick: true,
-    removeOutsideVisibleBounds: false,
-    iconCreateFunction: (cluster) =>
-      L.divIcon({
-        className: '',
-        html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('sightings.overlapping', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`,
-        iconSize: [38, 38],
-        iconAnchor: [19, 19],
-      }),
-  }).addTo(map)
-  straysLayer = props.strays !== undefined
-    ? L.markerClusterGroup({
-        maxClusterRadius: 42,
-        showCoverageOnHover: false,
-        spiderfyOnMaxZoom: true,
-        zoomToBoundsOnClick: true,
-        iconCreateFunction: (cluster) => L.divIcon({
+    markersLayer = (props.clusterPets ? L.markerClusterGroup({
+      maxClusterRadius: 42, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
+      iconCreateFunction: cluster => L.divIcon({ className: '', html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('discoveryMap.cluster', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`, iconSize: [38, 38] }),
+    }) : L.layerGroup()).addTo(map)
+    trajectoryRouteLayer = L.layerGroup().addTo(map)
+    trajectoryLayer = L.markerClusterGroup({
+      maxClusterRadius: 26,
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,
+      zoomToBoundsOnClick: true,
+      removeOutsideVisibleBounds: false,
+      iconCreateFunction: (cluster) =>
+        L.divIcon({
           className: '',
-          html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('strays.clusterPosts', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`,
+          html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('sightings.overlapping', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`,
           iconSize: [38, 38],
           iconAnchor: [19, 19],
         }),
-      }).addTo(map)
-    : L.layerGroup().addTo(map)
-  radiusCircle = props.showRadius === false ? null : L.circle(center, {
-    radius: radiusMeters(),
-    color: '#1d6360',
-    weight: 1.5,
-    fillColor: '#1d6360',
-    fillOpacity: 0.08,
-  }).addTo(map)
+    }).addTo(map)
+    straysLayer = props.strays !== undefined
+      ? L.markerClusterGroup({
+          maxClusterRadius: 42,
+          showCoverageOnHover: false,
+          spiderfyOnMaxZoom: true,
+          zoomToBoundsOnClick: true,
+          iconCreateFunction: (cluster) => L.divIcon({
+            className: '',
+            html: `<span class="pawradar-sighting-cluster" aria-label="${esc(t('strays.clusterPosts', { count: cluster.getChildCount() }))}">${cluster.getChildCount()}</span>`,
+            iconSize: [38, 38],
+            iconAnchor: [19, 19],
+          }),
+        }).addTo(map)
+      : L.layerGroup().addTo(map)
+    radiusCircle = props.showRadius === false ? null : L.circle(center, {
+      radius: radiusMeters(),
+      color: '#1d6360',
+      weight: 1.5,
+      fillColor: '#1d6360',
+      fillOpacity: 0.08,
+    }).addTo(map)
 
-  if (showUserMarker && props.showUserLocation !== false) renderUserMarker(center)
-  renderPets()
-  renderTrajectory()
-  renderStrays()
-  void renderHeatmap()
+    if (showUserMarker && props.showUserLocation !== false) renderUserMarker(center)
+    renderPets()
+    renderTrajectory()
+    renderStrays()
+    void renderHeatmap()
 
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(scheduleInvalidateSize)
-    resizeObserver.observe(mapEl.value)
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleInvalidateSize)
+      resizeObserver.observe(mapEl.value)
+    }
+    if (props.fillHeight) window.addEventListener('resize', scheduleInvalidateSize)
+    scheduleInvalidateSize()
+    if (props.fillHeight) emitView(true)
+  } catch {
+    cleanupMapInstance()
+    if (!disposed && request === centerRequest) {
+      mapInitError.value = t('mapStatus.initFailed')
+    }
+    return
   }
-  if (props.fillHeight) window.addEventListener('resize', scheduleInvalidateSize)
-  scheduleInvalidateSize()
-  if (props.fillHeight) emitView(true)
+
+  if (!suppliedCenter) {
+    void resolvePassiveUserLocation(request)
+  }
 }
 
 onMounted(() => {
@@ -661,28 +701,9 @@ onBeforeUnmount(() => {
   protectedImages.dispose()
   window.removeEventListener('auth:changed', clearProtectedImages)
   disposed = true
-  baseTiles?.off()
-  failedTiles.clear()
-  baseTiles = null
   centerRequest += 1
   heatRenderRequest += 1
-  resizeObserver?.disconnect()
-  resizeObserver = null
-  window.removeEventListener('resize', scheduleInvalidateSize)
-  if (invalidateFrame !== null) {
-    window.cancelAnimationFrame(invalidateFrame)
-    invalidateFrame = null
-  }
-  map?.remove()
-  map = null
-  markersLayer = null
-  trajectoryLayer = null
-  trajectoryRouteLayer = null
-  trajectoryMarkers.clear()
-  straysLayer = null
-  radiusCircle = null
-  userMarker = null
-  heatLayer = null
+  cleanupMapInstance()
 })
 </script>
 
@@ -715,6 +736,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-card);
 }
 
+.map-init-notice,
 .heatmap-notice {
   position: absolute;
   z-index: 500;

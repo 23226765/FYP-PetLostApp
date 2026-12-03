@@ -346,6 +346,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Pet, Sighting } from '../types/pet'
 import type { User } from '../types/user'
 import { confirmSighting, getPetSightings, updatePetStatus } from '../services/api'
+import { captureAuthContext, isAuthContextCurrent } from '../services/authSession'
 import { useSavedPets } from '../composables/useSavedPets'
 import { createContactActions } from '../utils/contact'
 import { normalizeSightingHistory } from '../utils/sightings'
@@ -427,9 +428,13 @@ watch(
   },
 )
 
+let disposed = false
+let reunionRequestSequence = 0
+
 watch(
   () => props.pet.id,
   () => {
+    reunionRequestSequence += 1
     blockedOwner.value = Boolean(props.pet.interactionBlocked)
     showReunionConfirm.value = false
     reunionSaving.value = false
@@ -446,19 +451,32 @@ function closeReunionConfirmation() {
 async function confirmReunion() {
   if (!isOwner.value || !['lost', 'sighted'].includes(currentStatus.value) || reunionSaving.value) return
 
+  const petId = props.pet.id
+  const userId = props.user?.id
+  const context = captureAuthContext()
+  const sequence = ++reunionRequestSequence
+  const active = () =>
+    !disposed
+    && sequence === reunionRequestSequence
+    && props.pet.id === petId
+    && props.user?.id === userId
+    && isAuthContextCurrent(context)
+
   reunionSaving.value = true
   reunionError.value = ''
   try {
-    const updatedPet = await updatePetStatus(props.pet.id, 'reunited')
+    const updatedPet = await updatePetStatus(petId, 'reunited')
+    if (!active()) return
     currentStatus.value = updatedPet.status
     showReunionConfirm.value = false
     showCelebration.value = true
     emit('status-updated', updatedPet)
   } catch (error) {
+    if (!active()) return
     reunionError.value = translateApiError(error, 'errors.markReunited')
     showReunionConfirm.value = false
   } finally {
-    reunionSaving.value = false
+    if (active()) reunionSaving.value = false
   }
 }
 
@@ -579,6 +597,10 @@ watch(() => props.focusSightings, () => void focusSightingHistory(), { immediate
 watch(
   [() => props.pet.id, () => props.user?.id],
   () => {
+    reunionRequestSequence += 1
+    showReunionConfirm.value = false
+    reunionSaving.value = false
+    reunionError.value = ''
     sightingsRequestSequence += 1
     sightings.value = []
     void loadSightings()
@@ -588,6 +610,8 @@ watch(
 watch(() => props.focusSightingId, () => void focusRequestedSighting())
 
 onBeforeUnmount(() => {
+  disposed = true
+  reunionRequestSequence += 1
   sightingsRequestSequence += 1
 })
 </script>

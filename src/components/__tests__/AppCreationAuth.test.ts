@@ -125,7 +125,7 @@ async function renderApp(token?: string, realMap = false) {
         SmartMatchScreen: { template: '<div />' },
         PosterModal: { template: '<div />' },
         Chatscreen: { props: ['pet'], template: '<p class="stub-chat-target">{{ pet.id }}:{{ pet.participantId }}</p>' },
-        NotificationsPanel: { name: 'NotificationsPanel', props: ['notifications', 'targetError'], emits: ['open-chat', 'close'], template: '<div class="stub-notification-panel"><p class="stub-target-error">{{ targetError }}</p><button class="stub-message-notification" @click="$emit(\'open-chat\', notifications[0])">Open conversation</button></div>' },
+        NotificationsPanel: { name: 'NotificationsPanel', props: ['notifications', 'targetError'], emits: ['open-chat', 'open-pet', 'close'], template: '<div class="stub-notification-panel"><p class="stub-target-error">{{ targetError }}</p><button class="stub-message-notification" @click="$emit(\'open-chat\', notifications[0])">Open conversation</button></div>' },
         BoostScreen: { template: '<div />' },
         SightingLocationPicker: { emits: ['update:modelValue'], template: '<button class="sighting-location-stub" @click="$emit(\'update:modelValue\', [114.18, 22.3])">Choose location</button>' },
       },
@@ -615,6 +615,32 @@ describe('authenticated creation entry points', () => {
     expect(wrapper.find('[data-testid="auth-screen"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('obsolete-user')
     expect(apiMocks.updateNotificationPreferences).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('guards openPetById against rapid notification switches and panel close races', async () => {
+    apiMocks.getProfile.mockResolvedValueOnce({ id: 'owner-id', name: 'Owner', email: 'owner@example.test', alertsEnabled: false })
+    apiMocks.getNearbyPets.mockResolvedValueOnce([])
+    let resolvePetA!: (value: unknown) => void
+    let resolvePetB!: (value: unknown) => void
+    const petA = { ...pet, id: 'pet-slow-a', name: 'SlowPet' }
+    const petB = { ...pet, id: 'pet-fast-b', name: 'FastPet' }
+    apiMocks.getPet
+      .mockReturnValueOnce(new Promise((resolve) => { resolvePetA = resolve }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolvePetB = resolve }))
+
+    const { wrapper } = await renderApp('owner-fixture')
+    await wrapper.get('.stub-notifications').trigger('click'); await flushPromises()
+    const panel = wrapper.getComponent({ name: 'NotificationsPanel' })
+    panel.vm.$emit('open-pet', 'pet-slow-a', 'sighting-a')
+    panel.vm.$emit('open-pet', 'pet-fast-b', 'sighting-b')
+    resolvePetB(petB); await flushPromises()
+    expect(wrapper.getComponent({ name: 'PetDetail' }).props('pet').id).toBe('pet-fast-b')
+
+    // Late resolution of pet-slow-a must not overwrite pet-fast-b.
+    resolvePetA(petA); await flushPromises()
+    expect(wrapper.getComponent({ name: 'PetDetail' }).props('pet').id).toBe('pet-fast-b')
+    expect(appSource).toContain(':key="selectedPet.id"')
     wrapper.unmount()
   })
 })
