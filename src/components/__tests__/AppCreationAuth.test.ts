@@ -643,4 +643,79 @@ describe('authenticated creation entry points', () => {
     expect(appSource).toContain(':key="selectedPet.id"')
     wrapper.unmount()
   })
+
+  it('submits structured sighting fields and custom Hong Kong observed time cleanly, and resets state on reopen', async () => {
+    apiMocks.getProfile.mockResolvedValue({
+      id: 'finder-id',
+      name: 'Finder',
+      email: 'finder@example.test',
+      alertsEnabled: false,
+      preferences: { language: 'en', theme: 'light' },
+    })
+    apiMocks.reportSighting.mockResolvedValue({})
+    const { wrapper } = await renderApp('fictional-structured-sighting')
+    try {
+      await wrapper.get('.stub-found').trigger('click'); await flushPromises()
+      await wrapper.get('.sighting-location-stub').trigger('click')
+      await wrapper.get('.sheet-field input').setValue('Kowloon Walled City Park')
+      await wrapper.get('[data-sighting-time="custom"]').trigger('click')
+      await wrapper.get('.sighting-time-input').setValue('2026-09-18T16:30')
+      await wrapper.get('[data-sighting-condition="scared"]').trigger('click')
+      await wrapper.get('[data-sighting-movement="moving"]').trigger('click')
+      await wrapper.get('[data-sighting-confidence="certain"]').trigger('click')
+      await wrapper.get('.sheet-field textarea').setValue('Heading toward south gate')
+      await wrapper.get('.sheet-send').trigger('click'); await flushPromises()
+
+      expect(apiMocks.reportSighting).toHaveBeenCalledWith(
+        pet.id,
+        expect.objectContaining({
+          location: { type: 'Point', coordinates: [114.18, 22.3] },
+          locationName: 'Kowloon Walled City Park',
+          condition: 'scared',
+          movement: 'moving',
+          confidence: 'certain',
+          sightedAt: '2026-09-18T08:30:00.000Z',
+          note: 'Heading toward south gate',
+          submissionId: expect.any(String),
+        }),
+      )
+
+      // Close and reopen: structured selections and time mode reset cleanly.
+      await wrapper.get('.sheet-success .sheet-send').trigger('click'); await flushPromises()
+      await wrapper.get('.stub-found').trigger('click'); await flushPromises()
+      expect(wrapper.get('[data-sighting-time="now"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.find('.sighting-time-input').exists()).toBe(false)
+      expect(wrapper.get('[data-sighting-condition="scared"]').attributes('aria-pressed')).toBe('false')
+      expect(wrapper.get('[data-sighting-movement="moving"]').attributes('aria-pressed')).toBe('false')
+      expect(wrapper.get('[data-sighting-confidence="certain"]').attributes('aria-pressed')).toBe('false')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['en', 'zh-HK', 'zh-CN'] as const)('rejects future Hong Kong sighting time before upload with localized feedback in %s', async (language) => {
+    i18n.global.locale.value = language
+    apiMocks.getProfile.mockResolvedValue({
+      id: 'finder-id',
+      name: 'Finder',
+      email: 'finder@example.test',
+      alertsEnabled: false,
+      preferences: { language, theme: 'light' },
+    })
+    const { wrapper } = await renderApp('fictional-future-time')
+    try {
+      await wrapper.get('.stub-found').trigger('click'); await flushPromises()
+      await wrapper.get('.sighting-location-stub').trigger('click')
+      await wrapper.get('.sheet-field input').setValue('Sha Tin Park')
+      await wrapper.get('[data-sighting-time="custom"]').trigger('click')
+      await wrapper.get('.sighting-time-input').setValue('2099-01-01T12:00')
+      await wrapper.get('.sheet-send').trigger('click'); await flushPromises()
+
+      expect(apiMocks.uploadManagedImage).not.toHaveBeenCalled()
+      expect(apiMocks.reportSighting).not.toHaveBeenCalled()
+      expect(wrapper.get('.sheet-error').text()).toBe(i18n.global.t('messageRepair.observedTime'))
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

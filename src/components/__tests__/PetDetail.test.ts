@@ -644,4 +644,67 @@ describe('PetDetail sighting history', () => {
       expect(wrapper.find('.reunion-error').exists()).toBe(false)
     } finally { wrapper.unmount() }
   })
+
+  it.each(['en', 'zh-HK', 'zh-CN'] as const)('renders tidied structured tags, order/latest badges, and hides tags cleanly on legacy sightings in %s', async (language) => {
+    i18n.global.locale.value = language
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const olderLegacy: Sighting = {
+      ...sighting,
+      id: 'sighting-legacy',
+      locationName: 'Old Park Bench',
+      createdAt: '2026-09-18T06:00:00.000Z',
+      condition: 'unexpected_raw_value' as unknown as Sighting['condition'],
+      canEdit: false,
+    }
+    const latestStructured: Sighting = {
+      ...sighting,
+      id: 'sighting-structured',
+      locationName: 'East Pavilion',
+      createdAt: '2026-09-18T09:00:00.000Z',
+      condition: 'injured',
+      movement: 'staying',
+      confidence: 'certain',
+      canEdit: true,
+      confirmationCount: 2,
+    }
+    apiMocks.getPetSightings.mockResolvedValue([latestStructured, olderLegacy])
+    const wrapper = mount(PetDetail, {
+      props: { pet: maple, user: { id: 'finder-id', name: 'Finder', email: 'finder@example.test' } },
+      global: { stubs: { MapView: true, AppIcon: true, SafetyActions: true, ContentImageEditor: true } },
+    })
+    try {
+      await flushPromises()
+      const items = wrapper.findAll('.timeline-item')
+      expect(items).toHaveLength(2)
+
+      // Older legacy sighting: #1 badge, no structured tags row, no raw enum key leaked.
+      const legacyItem = items[0]!
+      expect(legacyItem.get('.sighting-order').text()).toBe('#1')
+      expect(legacyItem.find('.sighting-tags').exists()).toBe(false)
+      expect(legacyItem.text()).not.toContain('unexpected_raw_value')
+
+      // Latest structured sighting: Latest badge, localized pills, footer alignment.
+      const latestItem = items[1]!
+      expect(latestItem.get('.sighting-order.latest').text()).toBe(i18n.global.t('sightings.latestBadge'))
+      const tagTexts = latestItem.findAll('.sighting-tag').map((el) => el.text())
+      expect(tagTexts).toEqual([
+        i18n.global.t('sightings.conditions.injured'),
+        i18n.global.t('sightings.movements.staying'),
+        i18n.global.t('sightings.confidences.certain'),
+      ])
+      expect(latestItem.text()).not.toContain('injured')
+      expect(latestItem.text()).not.toContain('staying')
+      expect(latestItem.text()).not.toContain('certain')
+      expect(latestItem.get('.verification-row .your-sighting').text()).toBe(i18n.global.t('sightingPrivacy.yourSighting'))
+      expect(latestItem.get('.verification-row .confirmation-count').text()).toBe(i18n.global.t('sightings.confirmations', { count: 2 }, 2))
+      expect(latestItem.find('.verification-row .sighting-menu').exists()).toBe(true)
+      expect(warnSpy).not.toHaveBeenCalled()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      warnSpy.mockRestore()
+      errorSpy.mockRestore()
+      wrapper.unmount()
+    }
+  })
 })

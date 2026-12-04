@@ -821,3 +821,239 @@ test('photo-free reportPet uses atomic upsertSubmission with E11000 recovery, re
     Notification.bulkWrite = originalBulkWrite
   }
 })
+
+test('submitSighting validates structured enum fields and sightedAt, persisting valid values while rejecting invalid/future inputs with 400', async () => {
+  const originalFindOne = Pet.findOne
+  const originalSightingFindOne = Sighting.findOne
+  const originalSave = Sighting.prototype.save
+  const originalUpdateOne = Pet.updateOne
+  const originalUserFind = User.find
+  const originalUserAggregate = User.aggregate
+  const originalBulkWrite = Notification.bulkWrite
+  const connection = Sighting.db
+  const originalName = connection.name
+  const originalReady = connection.readyState
+  const originalStartSession = connection.startSession
+
+  const petId = new mongoose.Types.ObjectId()
+  const ownerId = new mongoose.Types.ObjectId()
+  const reporterId = new mongoose.Types.ObjectId()
+  const pet = petRecord({ _id: petId, reportedBy: ownerId })
+  const savedDocs = []
+
+  try {
+    connection.name = 'petlostapp'
+    connection.readyState = 1
+    connection.startSession = async () => ({
+      withTransaction: async (callback) => callback(),
+      endSession: async () => {},
+    })
+    Pet.findOne = () => ({ session() { return this }, then(resolve) { return Promise.resolve(pet).then(resolve) } })
+    Pet.updateOne = async () => ({ matchedCount: 1 })
+    Sighting.findOne = () => ({ select() { return this }, session() { return this }, then(resolve) { return Promise.resolve(null).then(resolve) } })
+    Sighting.prototype.save = async function () {
+      this._id = new mongoose.Types.ObjectId()
+      this.createdAt = new Date('2026-09-18T10:00:00.000Z')
+      savedDocs.push(this)
+      return this
+    }
+    User.aggregate = async () => []
+    User.find = () => ({ select: async () => [] })
+    Notification.bulkWrite = async () => undefined
+
+    const baseBody = {
+      location: { type: 'Point', coordinates: [114.1694, 22.3193] },
+      locationName: 'Mong Kok MTR Exit E2',
+      note: 'Heading toward Nathan Road',
+    }
+    const reporter = { _id: reporterId, name: 'Finder', phone: '+852 5555 0102' }
+
+    // 1. Valid structured fields + past sightedAt succeed.
+    const validTime = '2026-09-18T08:30:00.000Z'
+    const okRes = responseRecorder()
+    await submitSighting(
+      {
+        params: { id: String(petId) },
+        user: reporter,
+        body: {
+          ...baseBody,
+          condition: 'scared',
+          movement: 'moving',
+          confidence: 'likely',
+          sightedAt: validTime,
+          submissionId: 'sighting_structured_ok_01',
+        },
+      },
+      okRes,
+      failOnNext,
+    )
+    assert.equal(okRes.statusCode, 201)
+    assert.equal(okRes.payload.sighting.condition, 'scared')
+    assert.equal(okRes.payload.sighting.movement, 'moving')
+    assert.equal(okRes.payload.sighting.confidence, 'likely')
+    assert.equal(new Date(okRes.payload.sighting.sightedAt).toISOString(), validTime)
+    assert.equal(savedDocs[0].condition, 'scared')
+    assert.equal(savedDocs[0].movement, 'moving')
+    assert.equal(savedDocs[0].confidence, 'likely')
+
+    // 2. Omitted or empty structured fields remain backward compatible.
+    const legacyRes = responseRecorder()
+    await submitSighting(
+      {
+        params: { id: String(petId) },
+        user: reporter,
+        body: {
+          ...baseBody,
+          condition: '',
+          movement: undefined,
+          submissionId: 'sighting_legacy_ok_02',
+        },
+      },
+      legacyRes,
+      failOnNext,
+    )
+    assert.equal(legacyRes.statusCode, 201)
+    assert.equal('condition' in legacyRes.payload.sighting, false)
+    assert.equal('movement' in legacyRes.payload.sighting, false)
+    assert.equal('confidence' in legacyRes.payload.sighting, false)
+    assert.equal(savedDocs.length, 2)
+
+    // 3. Invalid enum values, arrays, and Mongo operator objects are rejected with 400 before persistence.
+    const invalidBodies = [
+      { ...baseBody, condition: 'panicking' },
+      { ...baseBody, condition: { $ne: 'healthy' } },
+      { ...baseBody, condition: ['healthy'] },
+      { ...baseBody, movement: 'flying' },
+      { ...baseBody, movement: { $gt: '' } },
+      { ...baseBody, confidence: 'definitely' },
+      { ...baseBody, confidence: 100 },
+    ]
+    for (const body of invalidBodies) {
+      const res = responseRecorder()
+      await submitSighting({ params: { id: String(petId) }, user: reporter, body }, res, failOnNext)
+      assert.equal(res.statusCode, 400, JSON.stringify(body))
+      assert.equal(res.payload.code, 'FIELD_INVALID')
+    }
+
+    // 4. Future, malformed, impossible-calendar, or non-string sightedAt rejected with 400.
+    const futureIso = new Date(Date.now() + 3600_000).toISOString()
+    const invalidTimes = [
+      futureIso,
+      'not-a-date',
+      '2026-02-30T10:00:00.000Z',
+      { $gt: 0 },
+      1726656000000,
+    ]
+    for (const sightedAt of invalidTimes) {
+      const res = responseRecorder()
+      await submitSighting(
+        { params: { id: String(petId) }, user: reporter, body: { ...baseBody, sightedAt } },
+        res,
+        failOnNext,
+      )
+      assert.equal(res.statusCode, 400, JSON.stringify(sightedAt))
+      assert.equal(res.payload.code, 'OBSERVED_TIME_INVALID')
+    }
+    assert.equal(savedDocs.length, 2)
+  } finally {
+    Pet.findOne = originalFindOne
+    Sighting.findOne = originalSightingFindOne
+    Sighting.prototype.save = originalSave
+    Pet.updateOne = originalUpdateOne
+    User.find = originalUserFind
+    User.aggregate = originalUserAggregate
+    Notification.bulkWrite = originalBulkWrite
+    connection.name = originalName
+    connection.readyState = originalReady
+    connection.startSession = originalStartSession
+  }
+})
+
+test('listSightings exposes non-PII structured enums to all viewers while keeping note and photo strictly owner/reporter-only', async () => {
+  const originalFindOne = Pet.findOne
+  const originalFind = Sighting.find
+  const originalUserFind = User.find
+  const ownerId = new mongoose.Types.ObjectId()
+  const reporterId = new mongoose.Types.ObjectId()
+  const unrelatedId = new mongoose.Types.ObjectId()
+  const petId = new mongoose.Types.ObjectId()
+
+  const structuredSighting = {
+    _id: new mongoose.Types.ObjectId(),
+    pet: petId,
+    reportedBy: reporterId,
+    location: { type: 'Point', coordinates: [114.19, 22.38] },
+    locationName: 'Exact park bench',
+    condition: 'injured',
+    movement: 'staying',
+    confidence: 'certain',
+    note: 'Private owner/reporter detail',
+    photo: '/api/uploads/managed/aaaaaaaaaaaaaaaaaaaaaaaa/content',
+    reporterName: 'Private Finder',
+    reporterPhone: '+852 5555 0102',
+    confirmedBy: [],
+    createdAt: new Date('2026-09-18T08:00:00.000Z'),
+  }
+  const legacySighting = {
+    _id: new mongoose.Types.ObjectId(),
+    pet: petId,
+    reportedBy: reporterId,
+    location: { type: 'Point', coordinates: [114.191, 22.381] },
+    locationName: 'Old sighting without enums',
+    condition: 'unexpected_legacy_value',
+    note: 'Legacy private note',
+    photo: '',
+    confirmedBy: [],
+    createdAt: new Date('2026-09-18T09:00:00.000Z'),
+  }
+
+  try {
+    Pet.findOne = () => ({
+      select: async () => ({ _id: petId, reportedBy: ownerId, district: 'Sha Tin' }),
+    })
+    Sighting.find = () => ({ sort: async () => [structuredSighting, legacySighting] })
+    User.find = () => { throw new Error('Must not load reporter profiles') }
+
+    const viewerCases = [
+      { label: 'owner', req: { params: { id: String(petId) }, user: { _id: ownerId } }, canSeePrivate: true },
+      { label: 'reporter', req: { params: { id: String(petId) }, user: { _id: reporterId } }, canSeePrivate: true },
+      { label: 'unrelated', req: { params: { id: String(petId) }, user: { _id: unrelatedId } }, canSeePrivate: false },
+      { label: 'shelter_admin', req: { params: { id: String(petId) }, user: { _id: new mongoose.Types.ObjectId(), role: 'shelter_admin' } }, canSeePrivate: false },
+      { label: 'guest', req: { params: { id: String(petId) } }, canSeePrivate: false },
+      { label: 'forced_public', req: { params: { id: String(petId) }, query: { view: 'public' }, user: { _id: ownerId } }, canSeePrivate: false },
+    ]
+
+    for (const { label, req, canSeePrivate } of viewerCases) {
+      const response = responseRecorder()
+      await listSightings(req, response, failOnNext)
+      assert.equal(response.statusCode, 200, label)
+      const [first, second] = response.payload.sightings
+
+      // Structured non-PII enums are visible to every viewer.
+      assert.equal(first.condition, 'injured', label)
+      assert.equal(first.movement, 'staying', label)
+      assert.equal(first.confidence, 'certain', label)
+
+      // Legacy or unrecognized enum values are cleanly omitted.
+      assert.equal('condition' in second, false, label)
+      assert.equal('movement' in second, false, label)
+      assert.equal('confidence' in second, false, label)
+
+      // Audit #2 privacy boundary stays intact.
+      if (canSeePrivate) {
+        assert.equal(first.note, 'Private owner/reporter detail', label)
+        assert.equal(first.photo, structuredSighting.photo, label)
+      } else {
+        assert.equal('note' in first, false, label)
+        assert.equal('photo' in first, false, label)
+      }
+      for (const forbidden of ['reportedBy', 'reporterName', 'reporterPhone', 'canViewContact', 'confirmedBy']) {
+        assert.equal(forbidden in first, false, `${label}:${forbidden}`)
+      }
+    }
+  } finally {
+    Pet.findOne = originalFindOne
+    Sighting.find = originalFind
+    User.find = originalUserFind
+  }
+})

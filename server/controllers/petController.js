@@ -2,7 +2,11 @@ import mongoose from 'mongoose'
 import { commitContentImages, rejectImageStrings, validateImageIds } from '../services/mediaAttachments.js'
 import { imageError } from '../services/imageErrors.js'
 import Pet from '../models/Pet.js'
-import Sighting from '../models/Sighting.js'
+import Sighting, {
+  SIGHTING_CONDITIONS,
+  SIGHTING_MOVEMENTS,
+  SIGHTING_CONFIDENCES,
+} from '../models/Sighting.js'
 import { scoreCandidate } from '../services/matchEngine.js'
 import {
   contactOwnerFrom,
@@ -84,6 +88,67 @@ const MAX_PAGE_SIZE = 100
 const PHONE_PATTERN = /^\+?[\d\s().-]{8,30}$/
 const PET_SPECIES = new Set(['Dog', 'Cat', 'Other'])
 const PET_STATUSES = new Set(['lost', 'sighted', 'reunited'])
+const SIGHTING_CONDITION_SET = new Set(SIGHTING_CONDITIONS)
+const SIGHTING_MOVEMENT_SET = new Set(SIGHTING_MOVEMENTS)
+const SIGHTING_CONFIDENCE_SET = new Set(SIGHTING_CONFIDENCES)
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:Z|[+-]\d{2}:\d{2})?)?$/i
+
+function parseOptionalSightingEnum(value, allowlist, field) {
+  if (value === undefined || value === null || value === '') return { value: undefined }
+  if (typeof value !== 'string' || !allowlist.has(value)) {
+    return { error: `\`${field}\` is invalid.`, code: 'FIELD_INVALID', field }
+  }
+  return { value }
+}
+
+function parseOptionalSightedAt(value, nowMs = Date.now()) {
+  if (value === undefined || value === null || value === '') return { value: new Date(nowMs) }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime()) || value.getTime() > nowMs) {
+      return { error: 'Sighting time is invalid or in the future.', code: 'OBSERVED_TIME_INVALID' }
+    }
+    return { value: new Date(value.getTime()) }
+  }
+  if (typeof value !== 'string') {
+    return { error: 'Sighting time is invalid.', code: 'OBSERVED_TIME_INVALID' }
+  }
+  const trimmed = value.trim()
+  if (!trimmed) return { value: new Date(nowMs) }
+  const match = ISO_DATE_PATTERN.exec(trimmed)
+  if (!match) {
+    return { error: 'Sighting time is invalid.', code: 'OBSERVED_TIME_INVALID' }
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day))
+  if (
+    calendarCheck.getUTCFullYear() !== year
+    || calendarCheck.getUTCMonth() !== month - 1
+    || calendarCheck.getUTCDate() !== day
+  ) {
+    return { error: 'Sighting time is invalid.', code: 'OBSERVED_TIME_INVALID' }
+  }
+  const parsed = new Date(trimmed)
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() > nowMs) {
+    return { error: 'Sighting time cannot be in the future.', code: 'OBSERVED_TIME_INVALID' }
+  }
+  return { value: parsed }
+}
+
+function structuredSightingFields(sighting) {
+  const fields = {}
+  if (typeof sighting?.condition === 'string' && SIGHTING_CONDITION_SET.has(sighting.condition)) {
+    fields.condition = sighting.condition
+  }
+  if (typeof sighting?.movement === 'string' && SIGHTING_MOVEMENT_SET.has(sighting.movement)) {
+    fields.movement = sighting.movement
+  }
+  if (typeof sighting?.confidence === 'string' && SIGHTING_CONFIDENCE_SET.has(sighting.confidence)) {
+    fields.confidence = sighting.confidence
+  }
+  return fields
+}
 const HK_DISTRICTS = new Set([
   'Central and Western', 'Eastern', 'Southern', 'Wan Chai',
   'Kowloon City', 'Kwun Tong', 'Sham Shui Po', 'Wong Tai Sin', 'Yau Tsim Mong',
@@ -398,6 +463,7 @@ export async function listMySightings(req, res, next) {
           coordinates: projectedLocation.coordinates,
           locationName: projectedLocation.location,
           locationPrecision: projectedLocation.locationPrecision,
+          ...structuredSightingFields(sighting),
           note: sighting.note,
           photo: sighting.photo || undefined,
           sightedAt: sighting.sightedAt || sighting.createdAt,
@@ -650,6 +716,7 @@ export async function listSightings(req, res, next) {
         coordinates: projectedLocation.coordinates,
         locationName: projectedLocation.location,
         locationPrecision: projectedLocation.locationPrecision,
+        ...structuredSightingFields(sighting),
         sightedAt: sighting.sightedAt || sighting.createdAt,
         createdAt: sighting.createdAt,
         confirmationCount: confirmedBy.length,
@@ -809,6 +876,10 @@ export async function submitSighting(req, res, next) {
       location,
       locationName,
       note,
+      condition,
+      movement,
+      confidence,
+      sightedAt,
       reporterName,
       reporterPhone,
       submissionId,
@@ -828,6 +899,22 @@ export async function submitSighting(req, res, next) {
     ) {
       return res.status(400).json({ error: '`submissionId` is invalid.' })
     }
+    const conditionValidation = parseOptionalSightingEnum(condition, SIGHTING_CONDITION_SET, 'condition')
+    if (conditionValidation.error) {
+      return res.status(400).json(conditionValidation)
+    }
+    const movementValidation = parseOptionalSightingEnum(movement, SIGHTING_MOVEMENT_SET, 'movement')
+    if (movementValidation.error) {
+      return res.status(400).json(movementValidation)
+    }
+    const confidenceValidation = parseOptionalSightingEnum(confidence, SIGHTING_CONFIDENCE_SET, 'confidence')
+    if (confidenceValidation.error) {
+      return res.status(400).json(confidenceValidation)
+    }
+    const sightedAtValidation = parseOptionalSightedAt(sightedAt)
+    if (sightedAtValidation.error) {
+      return res.status(400).json(sightedAtValidation)
+    }
 
     const sightingData = {
       pet: pet._id,
@@ -836,10 +923,13 @@ export async function submitSighting(req, res, next) {
       locationName: normalizedLocationName,
       note: normalizedText(note, 2000),
       photo: '',
+      ...(conditionValidation.value ? { condition: conditionValidation.value } : {}),
+      ...(movementValidation.value ? { movement: movementValidation.value } : {}),
+      ...(confidenceValidation.value ? { confidence: confidenceValidation.value } : {}),
       reporterName: normalizedText(req.user?.name || reporterName, 100),
       reporterPhone: normalizedText(req.user?.phone || reporterPhone, 30),
       submissionId: normalizedSubmissionId || undefined,
-      sightedAt: new Date(),
+      sightedAt: sightedAtValidation.value,
     }
 
     if (imageIds.length && !normalizedSubmissionId) throw imageError('IMAGE_REQUEST_INVALID')
@@ -875,6 +965,7 @@ export async function submitSighting(req, res, next) {
         coordinates: projectedLocation.coordinates,
         locationName: projectedLocation.location,
         locationPrecision: projectedLocation.locationPrecision,
+        ...structuredSightingFields(sighting),
         note: sighting.note,
         photo: sighting.photo || undefined,
         sightedAt: sighting.sightedAt || sighting.createdAt,

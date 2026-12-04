@@ -1,6 +1,12 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import { captureAuthContext, isAuthContextCurrent, authContextError, setSessionToken, type AuthContext } from './authSession'
-import type { Pet, Sighting } from '../types/pet'
+import type {
+  Pet,
+  Sighting,
+  SightingCondition,
+  SightingConfidence,
+  SightingMovement,
+} from '../types/pet'
 import type { MapPetPage, MapBounds } from '../types/pet'
 import type { AppNotification } from '../types/notification'
 import type { User } from '../types/user'
@@ -226,6 +232,9 @@ export interface MySighting {
   locationName: string
   locationPrecision: 'exact' | 'approximate'
   coordinates?: [number, number] | null
+  condition?: SightingCondition
+  movement?: SightingMovement
+  confidence?: SightingConfidence
   note: string
   photo?: string
   sightedAt?: string
@@ -398,6 +407,10 @@ export interface SightingPayload {
     coordinates: [number, number]
   }
   locationName: string
+  condition?: SightingCondition
+  movement?: SightingMovement
+  confidence?: SightingConfidence
+  sightedAt?: string
   note?: string
   imageIds?: string[]
   submissionId: string

@@ -1,5 +1,11 @@
 import type { SightingPayload } from '../services/api'
+import type { SightingCondition, SightingConfidence, SightingMovement } from '../types/pet'
 import { i18n } from '../i18n'
+import {
+  normalizeSightingCondition,
+  normalizeSightingConfidence,
+  normalizeSightingMovement,
+} from './sightings'
 
 export function isValidSightingCoordinates(
   coordinates: unknown,
@@ -21,6 +27,10 @@ export function isValidSightingCoordinates(
 export function buildSightingPayload(input: {
   coordinates: unknown
   locationName: string
+  condition?: SightingCondition | ''
+  movement?: SightingMovement | ''
+  confidence?: SightingConfidence | ''
+  sightedAt?: string
   note?: string
   imageIds?: string[]
   submissionId: string
@@ -31,12 +41,23 @@ export function buildSightingPayload(input: {
   const locationName = input.locationName.trim()
   if (!locationName) throw new Error(i18n.global.t('validation.locationName'))
 
+  const condition = normalizeSightingCondition(input.condition)
+  const movement = normalizeSightingMovement(input.movement)
+  const confidence = normalizeSightingConfidence(input.confidence)
+  const sightedAt = typeof input.sightedAt === 'string' && input.sightedAt.trim()
+    ? input.sightedAt.trim()
+    : undefined
+
   return {
     location: {
       type: 'Point',
       coordinates: [...input.coordinates],
     },
     locationName,
+    ...(condition ? { condition } : {}),
+    ...(movement ? { movement } : {}),
+    ...(confidence ? { confidence } : {}),
+    ...(sightedAt ? { sightedAt } : {}),
     note: input.note?.trim() || undefined,
     imageIds: input.imageIds || [],
     submissionId: input.submissionId,

@@ -220,16 +220,6 @@
                 <p>{{ t('sightings.locationShared') }}</p>
               </div>
             </div>
-            <label class="sheet-field">
-              <span>{{ t('sightings.whatSeen') }}</span>
-              <textarea
-                v-model="sightingNote"
-                rows="3"
-                aria-describedby="sighting-sharing-warning"
-                :placeholder="t('sightings.notePlaceholder')"
-              />
-            </label>
-            <p id="sighting-sharing-warning" class="sighting-sharing-warning">{{ t('sightingPrivacy.sharingWarning') }}</p>
             <SightingLocationPicker
               v-model="sightingCoordinates"
               :initial-center="sightingPet.coordinates ?? null"
@@ -245,6 +235,108 @@
               />
               <small>{{ t('sightings.locationHelp') }}</small>
             </label>
+            <div class="sighting-group">
+              <span id="sighting-time-label" class="sighting-group-label">{{ t('sightings.observedTime') }}</span>
+              <div class="sighting-chips" role="group" aria-labelledby="sighting-time-label">
+                <button
+                  type="button"
+                  class="sighting-chip"
+                  :class="{ active: sightingTimeMode === 'now' }"
+                  :aria-pressed="sightingTimeMode === 'now'"
+                  :disabled="sightingSubmitting"
+                  data-sighting-time="now"
+                  @click="selectSightingTimeMode('now')"
+                >
+                  {{ t('sightings.justNow') }}
+                </button>
+                <button
+                  type="button"
+                  class="sighting-chip"
+                  :class="{ active: sightingTimeMode === 'custom' }"
+                  :aria-pressed="sightingTimeMode === 'custom'"
+                  :disabled="sightingSubmitting"
+                  data-sighting-time="custom"
+                  @click="selectSightingTimeMode('custom')"
+                >
+                  {{ t('sightings.chooseTime') }}
+                </button>
+              </div>
+              <div v-if="sightingTimeMode === 'custom'" class="sighting-time-custom">
+                <input
+                  v-model="sightingObservedAt"
+                  class="sighting-time-input"
+                  type="datetime-local"
+                  :max="sightingMaxObservedAt"
+                  :disabled="sightingSubmitting"
+                  :aria-label="`${t('sightings.observedTime')} (${t('sightings.observedTimeHk')})`"
+                />
+                <small>{{ t('sightings.observedTimeHk') }}</small>
+              </div>
+            </div>
+            <div class="sighting-group">
+              <span id="sighting-condition-label" class="sighting-group-label">{{ t('sightings.animalCondition') }}</span>
+              <div class="sighting-chips" role="group" aria-labelledby="sighting-condition-label">
+                <button
+                  v-for="option in SIGHTING_CONDITIONS"
+                  :key="option"
+                  type="button"
+                  class="sighting-chip"
+                  :class="{ active: sightingCondition === option }"
+                  :aria-pressed="sightingCondition === option"
+                  :disabled="sightingSubmitting"
+                  :data-sighting-condition="option"
+                  @click="sightingCondition = sightingCondition === option ? '' : option"
+                >
+                  {{ sightingConditionLabel(option) }}
+                </button>
+              </div>
+            </div>
+            <div class="sighting-group">
+              <span id="sighting-movement-label" class="sighting-group-label">{{ t('sightings.movementSituation') }}</span>
+              <div class="sighting-chips" role="group" aria-labelledby="sighting-movement-label">
+                <button
+                  v-for="option in SIGHTING_MOVEMENTS"
+                  :key="option"
+                  type="button"
+                  class="sighting-chip"
+                  :class="{ active: sightingMovement === option }"
+                  :aria-pressed="sightingMovement === option"
+                  :disabled="sightingSubmitting"
+                  :data-sighting-movement="option"
+                  @click="sightingMovement = sightingMovement === option ? '' : option"
+                >
+                  {{ sightingMovementLabel(option) }}
+                </button>
+              </div>
+            </div>
+            <div class="sighting-group">
+              <span id="sighting-confidence-label" class="sighting-group-label">{{ t('sightings.matchConfidence') }}</span>
+              <div class="sighting-chips" role="group" aria-labelledby="sighting-confidence-label">
+                <button
+                  v-for="option in SIGHTING_CONFIDENCES"
+                  :key="option"
+                  type="button"
+                  class="sighting-chip"
+                  :class="{ active: sightingConfidence === option }"
+                  :aria-pressed="sightingConfidence === option"
+                  :disabled="sightingSubmitting"
+                  :data-sighting-confidence="option"
+                  @click="sightingConfidence = sightingConfidence === option ? '' : option"
+                >
+                  {{ sightingConfidenceLabel(option) }}
+                </button>
+              </div>
+            </div>
+            <label class="sheet-field">
+              <span>{{ t('sightings.additionalDetails') }}</span>
+              <textarea
+                v-model="sightingNote"
+                rows="2"
+                aria-describedby="sighting-sharing-warning"
+                :placeholder="t('sightings.additionalDetailsPlaceholder')"
+              />
+            </label>
+            <p id="sighting-sharing-warning" class="sighting-sharing-warning">{{ t('sightingPrivacy.sharingWarning') }}</p>
             <button class="sheet-photo" type="button" :disabled="sightingSubmitting" @click="attachSightingPhoto">
               <AppIcon name="camera" :size="19" />
               {{ sightingPhoto ? t('sightings.changePhoto') : t('sightings.attachPhoto') }}
@@ -255,7 +347,7 @@
               :src="sightingPhoto"
               :alt="t('sightings.photoPreviewAlt')"
             />
-            <p v-if="sightingError" class="sheet-error">{{ sightingError }}</p>
+            <p v-if="sightingError" class="sheet-error" role="alert">{{ sightingError }}</p>
             <ImageUploadStatus :upload="sightingUpload" />
             <input ref="sightingPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="selectSightingFile" />
             <button v-if="sightingPhoto" type="button" :disabled="sightingSubmitting" @click="sightingUpload.reset(); sightingPhoto = ''">{{ t('media.remove') }}</button>
@@ -405,7 +497,21 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import { Camera, CameraResultType } from '@capacitor/camera'
 import { useImageUpload } from './composables/useImageUpload'
 import ImageUploadStatus from './components/ImageUploadStatus.vue'
-import type { Pet } from './types/pet'
+import {
+  SIGHTING_CONDITIONS,
+  SIGHTING_CONFIDENCES,
+  SIGHTING_MOVEMENTS,
+  type Pet,
+  type SightingCondition,
+  type SightingConfidence,
+  type SightingMovement,
+} from './types/pet'
+import { fromHongKongDateTimeInput, toHongKongDateTimeInput } from './utils/hongKongDateTime'
+import {
+  sightingConditionLabel,
+  sightingConfidenceLabel,
+  sightingMovementLabel,
+} from './i18n/formatters'
 import type { AppNotification } from './types/notification'
 import type { User } from './types/user'
 import type { ChatPet } from './services/api'
@@ -494,6 +600,12 @@ const messageUnreadCount = ref(0)
 const rescueReportRequest = ref(0)
 const sightingPet = ref<Pet | null>(null)
 const sightingNote = ref('')
+const sightingCondition = ref<SightingCondition | ''>('')
+const sightingMovement = ref<SightingMovement | ''>('')
+const sightingConfidence = ref<SightingConfidence | ''>('')
+const sightingTimeMode = ref<'now' | 'custom'>('now')
+const sightingObservedAt = ref('')
+const sightingMaxObservedAt = ref('')
 const sightingPhoto = ref('')
 const sightingUpload = useImageUpload('sighting')
 const sightingPhotoInput = ref<HTMLInputElement | null>(null)
@@ -760,6 +872,12 @@ function clearAuthorizationScopedState() {
   messageUnreadCount.value = 0
   sightingPet.value = null
   sightingNote.value = ''
+  sightingCondition.value = ''
+  sightingMovement.value = ''
+  sightingConfidence.value = ''
+  sightingTimeMode.value = 'now'
+  sightingObservedAt.value = ''
+  sightingMaxObservedAt.value = ''
   sightingPhoto.value = ''
   sightingCoordinates.value = null
   sightingLocationName.value = ''
@@ -946,7 +1064,7 @@ function handlePetStatusUpdated(updatedPet: Pet) {
     selectedPet.value = { ...selectedPet.value, ...updatedPet }
   }
   if (sightingPet.value && String(sightingPet.value.id) === String(updatedPet.id)) {
-    sightingPet.value = null
+    closeSighting()
   }
   if (toastPet.value && String(toastPet.value.id) === String(updatedPet.id)) {
     toastPet.value = { ...toastPet.value, ...updatedPet }
@@ -1187,6 +1305,12 @@ function openSighting(pet: Pet | null) {
   sightingPet.value = pet
   sightingSent.value = false
   sightingNote.value = ''
+  sightingCondition.value = ''
+  sightingMovement.value = ''
+  sightingConfidence.value = ''
+  sightingTimeMode.value = 'now'
+  sightingObservedAt.value = ''
+  sightingMaxObservedAt.value = toHongKongDateTimeInput(new Date())
   sightingPhoto.value = ''
   sightingCoordinates.value = null
   sightingLocationName.value = ''
@@ -1203,11 +1327,31 @@ function closeSighting() {
     selectedPet.value = null
   }
   sightingPet.value = null
+  sightingNote.value = ''
+  sightingCondition.value = ''
+  sightingMovement.value = ''
+  sightingConfidence.value = ''
+  sightingTimeMode.value = 'now'
+  sightingObservedAt.value = ''
+  sightingMaxObservedAt.value = ''
   sightingPhoto.value = ''
   sightingCoordinates.value = null
   sightingLocationName.value = ''
+  sightingError.value = ''
   sightingSubmitting.value = false
   sightingSubmissionId.value = ''
+}
+
+function selectSightingTimeMode(mode: 'now' | 'custom') {
+  sightingTimeMode.value = mode
+  sightingError.value = ''
+  if (mode === 'custom') {
+    const nowInput = toHongKongDateTimeInput(new Date())
+    sightingMaxObservedAt.value = nowInput
+    if (!sightingObservedAt.value) sightingObservedAt.value = nowInput
+  } else {
+    sightingObservedAt.value = ''
+  }
 }
 
 function createSightingSubmissionId(): string {
@@ -1252,13 +1396,36 @@ async function sendSighting() {
     sightingError.value = t('validation.locationName')
     return
   }
+  let resolvedSightedAt: string | undefined
+  if (sightingTimeMode.value === 'custom') {
+    const parsedSightedAt = fromHongKongDateTimeInput(sightingObservedAt.value)
+    if (!parsedSightedAt || Date.parse(parsedSightedAt) > Date.now()) {
+      sightingError.value = t('messageRepair.observedTime')
+      return
+    }
+    resolvedSightedAt = parsedSightedAt
+  }
   sightingSubmitting.value = true
   sightingError.value = ''
   const submissionId = sightingSubmissionId.value || createSightingSubmissionId()
   sightingSubmissionId.value = submissionId
   const userId = currentUser.value?.id
-  const active = () => sightingSubmissionId.value === submissionId && sightingPet.value?.id === pet.id && currentUser.value?.id === userId
-  const details = { coordinates: sightingCoordinates.value, note: sightingNote.value, locationName: sightingLocationName.value.trim(), submissionId }
+  const context = captureAuthContext()
+  const active = () =>
+    sightingSubmissionId.value === submissionId
+    && sightingPet.value?.id === pet.id
+    && currentUser.value?.id === userId
+    && isAuthContextCurrent(context)
+  const details = {
+    coordinates: [...sightingCoordinates.value] as [number, number],
+    locationName: sightingLocationName.value.trim(),
+    condition: sightingCondition.value,
+    movement: sightingMovement.value,
+    confidence: sightingConfidence.value,
+    sightedAt: resolvedSightedAt,
+    note: sightingNote.value,
+    submissionId,
+  }
   try {
     const imageIds = await sightingUpload.ensure()
     if (!active()) return
@@ -1617,7 +1784,83 @@ main {
   line-height: 1.4;
 }
 
-.sighting-sharing-warning { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.sighting-sharing-warning { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; margin: -4px 0 12px; }
+
+.sighting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.sighting-group-label {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+
+.sighting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.sighting-chip {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1.5px solid var(--option-border);
+  border-radius: 999px;
+  background: var(--option-surface);
+  color: var(--option-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.sighting-chip.active {
+  border-color: var(--option-accent-border);
+  background: var(--option-selected-surface);
+  color: var(--color-text-accent);
+}
+
+.sighting-chip:disabled {
+  border-color: var(--color-disabled-border);
+  background: var(--color-disabled-surface);
+  color: var(--color-disabled-text);
+  cursor: default;
+}
+
+.sighting-time-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.sighting-time-input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.sighting-time-input:focus {
+  border-color: var(--color-border-accent);
+}
+
+.sighting-time-custom small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
 
 .sighting-photo-preview {
   display: block;

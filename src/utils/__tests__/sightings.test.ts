@@ -42,4 +42,26 @@ describe('normalizeSightingHistory', () => {
       createdEarlier,
     ])
   })
+
+  it('preserves valid structured fields and normalizes unknown or non-string values to undefined', () => {
+    const valid: Sighting = {
+      ...sighting('structured-valid', '2026-09-18T08:00:00.000Z'),
+      condition: 'injured',
+      movement: 'staying',
+      confidence: 'certain',
+    }
+    const dirty = {
+      ...sighting('structured-dirty', '2026-09-18T09:00:00.000Z'),
+      condition: 'raw_unknown_condition',
+      movement: 123,
+      confidence: '',
+    } as unknown as Sighting
+
+    const [first, second] = normalizeSightingHistory([dirty, valid])
+    expect(first).toEqual(valid)
+    expect(second?.id).toBe('structured-dirty')
+    expect(second?.condition).toBeUndefined()
+    expect(second?.movement).toBeUndefined()
+    expect(second?.confidence).toBeUndefined()
+  })
 })
