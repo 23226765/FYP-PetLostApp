@@ -1,6 +1,10 @@
 import mongoose from 'mongoose'
 import { moderationFields } from './moderationFields.js'
 
+export const SIGHTING_CONDITIONS = Object.freeze(['healthy', 'scared', 'injured', 'unknown'])
+export const SIGHTING_MOVEMENTS = Object.freeze(['staying', 'moving', 'secured', 'unknown'])
+export const SIGHTING_CONFIDENCES = Object.freeze(['certain', 'likely', 'unsure'])
+
 const pointSchema = new mongoose.Schema(
   {
     type: { type: String, enum: ['Point'], required: true },
@@ -30,6 +34,9 @@ const sightingSchema = new mongoose.Schema(
     location: { type: pointSchema, required: true },
     locationName: { type: String, required: true, trim: true, maxlength: 200 },
     note: { type: String, default: '', trim: true, maxlength: 2000 },
+    condition: { type: String, enum: SIGHTING_CONDITIONS, default: undefined },
+    movement: { type: String, enum: SIGHTING_MOVEMENTS, default: undefined },
+    confidence: { type: String, enum: SIGHTING_CONFIDENCES, default: undefined },
     photo: { type: String, default: '' },
     imageIds: { type: [mongoose.Schema.Types.ObjectId], ref: 'MediaAsset', default: undefined, select: false },
     reporterName: { type: String, default: '' },

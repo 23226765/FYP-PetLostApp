@@ -109,7 +109,7 @@
           </div>
         <ol class="timeline">
           <li
-            v-for="sighting in trajectorySightings"
+            v-for="(sighting, index) in trajectorySightings"
             :id="`sighting-${sighting.id}`"
             :key="sighting.id"
             class="timeline-item"
@@ -119,10 +119,16 @@
             @keydown.enter.self.prevent="focusMapSighting(sighting.id)"
             @keydown.space.self.prevent="focusMapSighting(sighting.id)"
           >
-            <span class="timeline-dot" aria-hidden="true" />
+            <span class="timeline-dot" :class="{ latest: index === trajectorySightings.length - 1 }" aria-hidden="true" />
             <div class="timeline-content">
               <div class="sighting-summary">
                 <div class="sighting-area-row">
+                  <span
+                    class="sighting-order"
+                    :class="{ latest: index === trajectorySightings.length - 1 }"
+                  >
+                    {{ index === trajectorySightings.length - 1 ? t('sightings.latestBadge') : `#${index + 1}` }}
+                  </span>
                   <strong class="sighting-area">{{ sighting.locationName || t('sightings.locationNotProvided') }}</strong>
                   <span v-if="sighting.locationPrecision === 'approximate'" class="sighting-precision">{{ t('feedUsability.approximate') }}</span>
                 </div>
@@ -134,7 +140,16 @@
                   {{ formatDateTime(sighting.sightedAt || sighting.createdAt, REPORT_TIME_ZONE) }}
                 </time>
                 <span v-else class="sighting-time">{{ t('common.unknown') }}</span>
-                <span v-if="user && sighting.canEdit === true" class="your-sighting">{{ t('sightingPrivacy.yourSighting') }}</span>
+              </div>
+              <div v-if="structuredTagsFor(sighting).length > 0" class="sighting-tags">
+                <span
+                  v-for="tag in structuredTagsFor(sighting)"
+                  :key="tag.key"
+                  class="sighting-tag"
+                  :class="`tone-${tag.tone}`"
+                >
+                  {{ tag.label }}
+                </span>
               </div>
               <div v-if="sighting.note?.trim() || sightingPhotoUrl(sighting)" class="sighting-evidence">
                 <p v-if="sighting.note?.trim()" class="sighting-note">{{ sighting.note }}</p>
@@ -169,6 +184,7 @@
                 <span v-if="(sighting.confirmationCount || 0) > 0" class="confirmation-count">
                   {{ t('sightings.confirmations', { count: sighting.confirmationCount }, sighting.confirmationCount!) }}
                 </span>
+                <span v-if="user && sighting.canEdit === true" class="your-sighting">{{ t('sightingPrivacy.yourSighting') }}</span>
                 <details
                   :key="`${user?.id || 'guest'}-${sighting.id}`"
                   class="sighting-menu"
@@ -354,7 +370,16 @@ import AppIcon from './AppIcon.vue'
 import MapView from './MapView.vue'
 import SafetyActions from './SafetyActions.vue'
 import { translateApiError, useAppI18n } from '../i18n'
-import { districtLabel, formatDateTime, formatRelativeDate, petStatusLabel, speciesLabel } from '../i18n/formatters'
+import {
+  districtLabel,
+  formatDateTime,
+  formatRelativeDate,
+  petStatusLabel,
+  sightingConditionLabel,
+  sightingConfidenceLabel,
+  sightingMovementLabel,
+  speciesLabel,
+} from '../i18n/formatters'
 
 const props = defineProps<{
   pet: Pet
@@ -478,6 +503,42 @@ async function confirmReunion() {
   } finally {
     if (active()) reunionSaving.value = false
   }
+}
+
+type StructuredSightingTag = {
+  key: string
+  label: string
+  tone: 'teal' | 'warning' | 'urgent' | 'info' | 'neutral' | 'strong'
+}
+
+function structuredTagsFor(entry: Sighting): StructuredSightingTag[] {
+  const tags: StructuredSightingTag[] = []
+  const conditionText = sightingConditionLabel(entry.condition)
+  if (conditionText && entry.condition) {
+    const tone = entry.condition === 'healthy'
+      ? 'teal'
+      : entry.condition === 'injured'
+        ? 'urgent'
+        : entry.condition === 'scared'
+          ? 'warning'
+          : 'neutral'
+    tags.push({ key: `condition-${entry.condition}`, label: conditionText, tone })
+  }
+  const movementText = sightingMovementLabel(entry.movement)
+  if (movementText && entry.movement) {
+    const tone = entry.movement === 'secured'
+      ? 'teal'
+      : entry.movement === 'unknown'
+        ? 'neutral'
+        : 'info'
+    tags.push({ key: `movement-${entry.movement}`, label: movementText, tone })
+  }
+  const confidenceText = sightingConfidenceLabel(entry.confidence)
+  if (confidenceText && entry.confidence) {
+    const tone = entry.confidence === 'certain' ? 'strong' : 'neutral'
+    tags.push({ key: `confidence-${entry.confidence}`, label: confidenceText, tone })
+  }
+  return tags
 }
 
 function sightingPhotoUrl(sighting: Sighting): string {
@@ -960,11 +1021,16 @@ h2 {
 
 .timeline-content {
   min-width: 0;
-  padding: 10px 12px;
+  padding: 12px 13px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
   box-shadow: none;
+}
+
+.timeline-dot.latest {
+  border-color: var(--status-teal-bg);
+  background: var(--color-border-accent);
 }
 
 .sighting-history-heading {
@@ -990,14 +1056,89 @@ h2 {
   overflow-wrap: anywhere;
 }
 .history-report:focus-visible, .sighting-history-heading h3:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
-.sighting-summary { display: grid; gap: 3px; }
-.sighting-area-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.sighting-summary { display: grid; gap: 4px; }
+.sighting-area-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; min-width: 0; }
+.sighting-order {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.sighting-order.latest {
+  border-color: var(--sighted-outline);
+  background: var(--sighted-fill);
+  color: var(--sighted-ink);
+}
 .sighting-area { color: var(--color-text-primary); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .sighting-precision { flex-shrink: 0; padding: 2px 7px; border-radius: 999px; background: var(--color-surface-selected); color: var(--color-text-muted); font-size: 10.5px; font-weight: 600; }
 .sighting-time { color: var(--color-text-muted); font-size: 11.5px; line-height: 1.4; }
-.sighting-evidence { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; }
-.sighting-evidence .sighting-note { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.your-sighting { color: var(--color-text-accent); font-size: 12px; font-weight: 600; }
+.sighting-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sighting-tag {
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sighting-tag.tone-teal {
+  background: var(--status-teal-bg);
+  color: var(--color-text-accent);
+}
+.sighting-tag.tone-info {
+  border-color: var(--sighted-outline);
+  background: var(--sighted-fill);
+  color: var(--sighted-ink);
+}
+.sighting-tag.tone-warning {
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--color-border));
+  background: color-mix(in srgb, var(--warning) 14%, var(--color-surface));
+  color: var(--color-text-primary);
+}
+.sighting-tag.tone-urgent {
+  background: var(--status-coral-bg);
+  color: var(--color-text-urgent);
+}
+.sighting-tag.tone-strong {
+  border-color: var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+.sighting-tag.tone-neutral {
+  border-color: var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}
+.sighting-evidence {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+.sighting-evidence .sighting-note { flex: 1; min-width: 0; margin: 0; color: var(--color-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.your-sighting {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--status-teal-bg);
+  color: var(--color-text-accent);
+  font-size: 11.5px;
+  font-weight: 700;
+}
 .sighting-menu { position: relative; margin-left: auto; }
 .sighting-menu[open] { z-index: 10; }
 .sighting-menu > summary { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--control-outline); border-radius: var(--radius-sm); background-color: var(--color-surface-elevated); color: var(--color-text-primary); cursor: pointer; list-style: none; }
@@ -1038,8 +1179,10 @@ h2 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 6px;
+  gap: 6px 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--divider);
 }
 
 .confirmation-count {

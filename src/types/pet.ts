@@ -90,12 +90,24 @@ export interface Pet {
   coordinates?: [number, number] | null
 }
 
+export const SIGHTING_CONDITIONS = ['healthy', 'scared', 'injured', 'unknown'] as const
+export type SightingCondition = (typeof SIGHTING_CONDITIONS)[number]
+
+export const SIGHTING_MOVEMENTS = ['staying', 'moving', 'secured', 'unknown'] as const
+export type SightingMovement = (typeof SIGHTING_MOVEMENTS)[number]
+
+export const SIGHTING_CONFIDENCES = ['certain', 'likely', 'unsure'] as const
+export type SightingConfidence = (typeof SIGHTING_CONFIDENCES)[number]
+
 export interface Sighting {
   id: string
   petId: string
   coordinates: [number, number]
   locationName?: string
   locationPrecision: LocationPrecision
+  condition?: SightingCondition
+  movement?: SightingMovement
+  confidence?: SightingConfidence
   note?: string
   photo?: string
   sightedAt?: string

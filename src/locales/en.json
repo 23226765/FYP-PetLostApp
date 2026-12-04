@@ -523,7 +523,34 @@
     "confirmLocation": "Confirm sighting location",
     "invalidCoordinates": "Enter a valid longitude and latitude before confirming.",
     "geolocationUnavailable": "Current location is unavailable or permission was denied. Select the point manually on the map.",
-    "selectBeforeContinue": "Select a sighting location before continuing."
+    "selectBeforeContinue": "Select a sighting location before continuing.",
+    "observedTime": "Observed time",
+    "justNow": "Just now",
+    "chooseTime": "Choose time",
+    "observedTimeHk": "Hong Kong time",
+    "animalCondition": "Animal condition",
+    "movementSituation": "Movement / situation",
+    "matchConfidence": "Match confidence",
+    "additionalDetails": "Additional details (optional)",
+    "additionalDetailsPlaceholder": "Direction of travel, collar, markings, or anything helpful...",
+    "latestBadge": "Latest",
+    "conditions": {
+      "healthy": "Appears healthy",
+      "scared": "Scared / timid",
+      "injured": "Injured",
+      "unknown": "Condition unknown"
+    },
+    "movements": {
+      "staying": "Staying in area",
+      "moving": "Moving / running",
+      "secured": "Safely secured",
+      "unknown": "Movement unknown"
+    },
+    "confidences": {
+      "certain": "Very sure",
+      "likely": "Looks likely",
+      "unsure": "Not completely sure"
+    }
   },
   "strays": {
     "title": "Community rescue",

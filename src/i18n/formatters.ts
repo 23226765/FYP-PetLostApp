@@ -77,6 +77,38 @@ export function strayConditionLabel(value: string) {
   return keyByValue[value.toLowerCase()] ? i18n.global.t(keyByValue[value.toLowerCase()]) : value
 }
 
+export function sightingConditionLabel(value?: string) {
+  if (typeof value !== 'string') return ''
+  const keyByValue: Record<string, string> = {
+    healthy: 'sightings.conditions.healthy',
+    scared: 'sightings.conditions.scared',
+    injured: 'sightings.conditions.injured',
+    unknown: 'sightings.conditions.unknown',
+  }
+  return keyByValue[value] ? i18n.global.t(keyByValue[value]) : ''
+}
+
+export function sightingMovementLabel(value?: string) {
+  if (typeof value !== 'string') return ''
+  const keyByValue: Record<string, string> = {
+    staying: 'sightings.movements.staying',
+    moving: 'sightings.movements.moving',
+    secured: 'sightings.movements.secured',
+    unknown: 'sightings.movements.unknown',
+  }
+  return keyByValue[value] ? i18n.global.t(keyByValue[value]) : ''
+}
+
+export function sightingConfidenceLabel(value?: string) {
+  if (typeof value !== 'string') return ''
+  const keyByValue: Record<string, string> = {
+    certain: 'sightings.confidences.certain',
+    likely: 'sightings.confidences.likely',
+    unsure: 'sightings.confidences.unsure',
+  }
+  return keyByValue[value] ? i18n.global.t(keyByValue[value]) : ''
+}
+
 const STRAY_SPECIES_ENUMS = new Set(['Dog', 'Cat', 'Other'])
 const PET_STATUS_ENUMS = new Set(['lost', 'sighted', 'reunited'])
 

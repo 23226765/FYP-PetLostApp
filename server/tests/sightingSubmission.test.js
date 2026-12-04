@@ -53,7 +53,7 @@ function fixture(withImage) {
   }
   const submit = createSightingSubmission({ Pets, Sightings })
   const input = { petId, userId: reporter, imageIds: withImage ? [imageId] : [], submissionId: 'fixture_sighting_001',
-    values: { pet: petId, reportedBy: reporter, submissionId: 'fixture_sighting_001', note: 'Fixture', photo: '' } }
+    values: { pet: petId, reportedBy: reporter, submissionId: 'fixture_sighting_001', note: 'Fixture', photo: '', condition: 'healthy', movement: 'staying', confidence: 'certain' } }
   return { rows, asset, submit: () => submit(input, { Assets, connection }), get status() { return status }, get creates() { return creates },
     close: () => { status = 'reunited' }, race: () => { reuniteBeforeWrite = true }, fail: () => { fail = true }, hide: () => { hidden = true } }
 }
@@ -63,8 +63,10 @@ for (const withImage of [false, true]) {
   test(`${label}: one creation/status change; duplicate retries cannot reopen a reunited pet`, async () => {
     const f = fixture(withImage), first = await f.submit()
     assert.equal(f.status, 'sighted'); assert.equal(f.rows.size, 1)
+    assert.equal(first.doc.condition, 'healthy'); assert.equal(first.doc.movement, 'staying'); assert.equal(first.doc.confidence, 'certain')
     const again = await f.submit()
     assert.equal(again.duplicate, true); assert.equal(String(again.doc._id), String(first.doc._id)); assert.equal(f.creates, 1)
+    assert.equal(again.doc.condition, 'healthy'); assert.equal(again.doc.movement, 'staying'); assert.equal(again.doc.confidence, 'certain')
     f.close(); await f.submit(); assert.equal(f.status, 'reunited')
   })
   test(`${label}: concurrent owner reunion rejects creation without overwriting owner status`, async () => {
