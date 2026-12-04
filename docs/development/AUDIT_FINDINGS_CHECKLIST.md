@@ -1,5 +1,15 @@
 # PetLostApp — original 22-finding audit checklist
 
+## Real local MongoDB verification and evaluation triage — 4 December 2026
+
+These entries record the Windows (PowerShell) real local database verification run against `master` (`31e74a3`) and the root-cause triage of the pre-existing `smartMatchEvaluation.test.js` failure. No application code, evaluation CSV files, `.env`, or MongoDB Atlas records were modified.
+
+- **Real local MongoDB transactions (`npm --prefix server run test:transactions`):** **49/49 tests passed** (`0 failed`, `0 skipped`, `10.39s`) on an owned, disposable single-node MongoDB `8.0.17` WiredTiger replica set (`fyp_transactions_*`, loopback only, stopped and removed automatically after completion; Cloudinary mocked; zero Atlas or `sample_mflix` access). All 7 suites passed without regression: geospatial hotspots, local upload quotas and recovery, atomic media attachment/rollback/replacement transactions, public-cell map invariance and pagination, stale rescue edit eligibility races, rescue permissions/comments/chat concurrency, and sighting transactions with concurrent reunion.
+- **Pre-existing failure triage (`node --test server/tests/smartMatchEvaluation.test.js`):** **16/17 passed, 1 failed** at line 29/41 (`assert.ok([...rows.values()].every(row => row.label === '' && row.rationale === ''))`). Confirmed **not a regression** from #1–#5 or `5721b6d`:
+  - `evaluation/smart-match/v1/reviewer-1.csv` (committed in `cc712ad`) intentionally retains **34 exploratory `Q01`–`Q04` rows** documented in `evaluation/smart-match/v1/EVALUATION_NOTES.md` as AI-assisted provenance records excluded from independent human review.
+  - `reviewer-2.csv` (94 blank), `adjudication.csv` (94 blank), and independent human review sheets `development-reviewer-1.csv` / `development-reviewer-2.csv` (34 blank each) remain blank, so the `Not measured` status check still passes.
+  - Because `loadKit()` in `server/scripts/evaluateSmartMatch.js` reads `reviewer-1.csv` and the test still asserts an all-blank template across `kit.sheets`, line 41 fails. All CSV provenance files were preserved untouched; reconciling the test assertion or evaluation sheet wiring is deferred to a separate evaluation-scoped task.
+
 ## Demo UI & i18n polish — 3 December 2026
 
 These entries record the frontend-only UI and localization repairs merged to `master` in `5721b6d` (commit `dc59a1b`, 23 files under `src/`, `+329/-37`), addressing remaining historical browser findings without renumbering the original 22 findings. Items already resolved in prior batches (`sightings.confirmedPoint` neutrality, `PetCard` reunited CTA guard/feed badge, and `ChatInboxScreen` placeholder) were left untouched.
